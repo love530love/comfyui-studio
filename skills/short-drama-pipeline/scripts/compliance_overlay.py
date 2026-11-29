@@ -353,7 +353,7 @@ def main() -> int:
         if args.cover:
             build_cover(args, font, args.dry_run)
             report["cover"] = {"input": str(args.cover), "output": str(args.cover_output)}
-        else:
+        if args.input and args.output:
             built = build_metadata_only(args, args.dry_run) if args.metadata_only \
                 else build_video(args, font, args.dry_run)
             report["input"] = str(args.input)

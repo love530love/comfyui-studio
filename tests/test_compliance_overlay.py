@@ -129,6 +129,28 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
             self.assertTrue(dst.is_file())
 
+    def test_video_and_cover_in_one_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            clip = self.make_clip(folder)
+            cover_src = folder / "cover.jpg"
+            subprocess.run([
+                FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "testsrc2=size=192x336", "-frames:v", "1", str(cover_src),
+            ], check=True)
+            out = folder / "out.mp4"
+            cover_out = folder / "cover_ai.jpg"
+            proc = self.run_script(
+                "--input", str(clip), "--output", str(out),
+                "--cover", str(cover_src), "--cover-output", str(cover_out),
+                "--title", "《测试》", "--episode", "EP01", "--intro-seconds", "0.5",
+                "--preset", "ultrafast",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+            self.assertEqual(json.loads(proc.stdout)["verdict"], "PASS", proc.stdout[-500:])
+            self.assertTrue(out.is_file())
+            self.assertTrue(cover_out.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
