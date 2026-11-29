@@ -14,6 +14,14 @@
 | 技能 `comfyui-video` | Wan2.1 文生视频、图生视频、动作迁移，非阻塞任务与 `gifs` 输出处理 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## 交付 QC、合规与现场交接（0.4.6）
+
+- `scripts/delivery_qc.py`：只读交付 QC。按档位（house_vertical / platform_9x16 / broadcast_r128）检查画幅、帧率、BT.709 标签、音频编码、EBU R128 响度、真峰、黑帧、冻帧与头静音；退出码 0/10/20/30，真峰超限是唯一 FAIL。报告同时出 JSON + Markdown。
+- `scripts/delivery_master.py`：平台派生件。视频流原样拷贝（MD5 可核对），两遍 loudnorm 归一（内部真峰预留 1 dB 抵消 AAC 过冲）、容器级 bt709 标签、faststart；生成后自动复测同档位。
+- `references/delivery-qc.md`：档位数值、检查项与已知边界。−16/−14 LUFS 为房内默认，不是平台官方值。
+- `references/compliance-cn.md`：国内发布前合规闸门（备案层级与片头编号、AI 标识四位置 + 元数据、内容红线、广告法/未成年人/音乐授权、P0/P1 清单）。三家平台均未公开成片技术规格，厂内母版值不得对外称平台规格；新规切换期每 30 天复核。
+- `references/production-floor.md`：场记与交接规范（take log + NG 枚举、eyeline/screen_direction、VFX handles 每侧计、stems/MHL、27 项 dailies QC），并把缺口映射到现有 manifest 字段。
+
 ## H3 六段式 prompt 编译器（0.4.5）
 
 `scripts/h3_prompt6.py` 从结构化 plan 编译 MiniMax H3 六段式 prompt：身份锚点只写一次（系列 `anchors` 文件）并强制注入，保留声明逐标签自动对行，可见文字收敛为 canonical 单串，画面侧向断言禁写；随包 59 项检查表（来自 ORDER-05）在编译期机检，block 失败退出码 1。产出 `.prompt.txt` / `.spec.json`（`prompt_spec` + `prompt_sha256`）/ `.check.{json,md}`。用法与 schema 见 `skills/short-drama-pipeline/references/h3-prompt6-compiler.md`。

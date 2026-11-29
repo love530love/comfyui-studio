@@ -492,6 +492,9 @@ def render_report(check: dict) -> str:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="编译 H3 六段式 prompt 并跑六段检查表")
     ap.add_argument("--plan", required=True, help="镜头 plan（YAML/JSON）")
     ap.add_argument("--anchors", help="系列锚点文件（characters/props/scenes）")

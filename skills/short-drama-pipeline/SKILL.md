@@ -30,8 +30,10 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
   05_audio/epNN/              配音、音效、BGM
   06_edit/epNN/               剪映草稿与工程
   07_exports/epNN.mp4         成片
+  07_exports/delivery/        平台交付派生（音频归一 + bt709 标签，视频流不重编）
   08_publish/epNN.md          标题、封面、话题、发布状态
   09_logs/agents.md           各 agent 的产出、验收、返工记录
+  09_logs/_delivery_qc/       交付 QC 报告（JSON + Markdown）
 ```
 
 ## 阶段与负责人
@@ -133,6 +135,26 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 镜头语法、空间九格、表演落地、视频提示词模板（单首帧 / 多参考 / 首尾帧）、三点停验收与 R1–R4 审阅见 `references/shot-and-video-craft.md`。多人物走位、复杂机位、跨轴或狭窄空间的镜头，在 G2 前补一次预演（Blender MCP 优先），产物写 `01_series/director/epNN_previs.md`；预演不参与 G3 签字，也不替代 G2。
 
+## 交付 QC 与母版派生（G5 后强制）
+
+成片导出后先过 `delivery_qc.py`，再决定是否用 `delivery_master.py` 生成平台派生件。QC 只读主片，报告写 `09_logs/_delivery_qc/`；派生件写 `07_exports/delivery/`，视频流原样拷贝、只做音频归一与容器标签。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/delivery_qc.py \
+  --input <project_root>/07_exports/epNN_vN.mp4 --profile house_vertical \
+  --json <project_root>/09_logs/_delivery_qc/epNN_house.json --md <project_root>/09_logs/_delivery_qc/epNN_house.md
+```
+
+- 退出码 0 PASS / 10 WARN / 20 FAIL / 30 ERROR；**真峰超限是唯一 FAIL 项**，其余越界均为 WARN。
+- 检查：编码/像素格式、画幅、帧率、BT.709 三标签、采样率/声道、响度（EBU R128/ITU-R BS.1770 算法）、真峰、黑帧、冻帧、头静音。
+- 派生：两遍 loudnorm（内部真峰再留 1 dB 抵消 AAC 过冲）、bt709 容器标签、faststart；派生后自动复测同一档位。
+- 档位数值与已知边界见 `references/delivery-qc.md`；−16/−14 LUFS 是房内默认，不是平台官方值，不得对外冒充。
+
+## 合规与现场交接（发布 / 对外交付前强制）
+
+- 国内发布前按 `references/compliance-cn.md` 过 P0/P1 清单：备案层级与片头编号、AI 标识四位置 + 元数据（禁止清空 metadata）、内容红线、广告法、未成年人、音乐逐曲授权。三家平台均未公开成片技术规格，厂内母版值不得对外称平台规格；制度处于 2026-09 新规切换期，每 30 天复核。
+- 对外交付（平台 / 甲方 / 剪辑 / 混音）前按 `references/production-floor.md` 核对：take log（`takes[]` + `ng_reason`）、`eyeline`/`screen_direction`、handles 头尾分记（校验 `head + tail + delivered == generated`）、stems 清单（与 mix 等长 + sha256）。27 项 dailies QC 中未机器化的板卡/条次项随 take log 落地。
+
 ## 第三方技能包引入红线
 
 - MIT / Apache-2.0 / CC0 可引入，保留版权与 NOTICE；MIT-0 可省声明。
@@ -172,5 +194,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - [ ] `tts_manifest.json` 每行 `text` 与时间线字幕逐字一致（改词必须重配该行）
 - [ ] 字幕无错别字，配音与字幕逐句对齐
 - [ ] 成片对白窗峰值 −4~−6 dB 无削波；每镜原生音轨与环境床已混入
-- [ ] AI 生成内容标识已按平台要求设置
+- [ ] 成片通过 `delivery_qc.py`（无 FAIL）；需要平台交付时派生件已复测并登记 sha
+- [ ] AI 标识齐全：片头 0–3 s + 每集片内 + 封面/简介 + 元数据未清空（`compliance-cn.md` §2）
+- [ ] 发布前 `compliance-cn.md` §5 P0 清单全通过；编号未下发时片头保留占位槽
 - [ ] `08_publish/epNN.md` 状态与实际发布状态一致
