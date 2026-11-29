@@ -14,6 +14,10 @@
 | 技能 `comfyui-video` | Wan2.1 文生视频、图生视频、动作迁移，非阻塞任务与 `gifs` 输出处理 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## 跨集一致性台账（0.4.4）
+
+`scripts/consistency_ledger.py` 只读聚合多集产出：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵，落 `09_logs/consistency_ledger.{json,md}`。G4/G5 视频按素材余量（剪辑内裁切）判定，成片必须与分镜合计闭合；ep01 legacy 基线跳过契约断言。
+
 ## 镜头与视频方法（0.4.3）
 
 `references/shot-and-video-craft.md` 把 Toonflow v1.1.8 技能库（MIT，commit eecf515）的镜头语法、九格空间基准、表演落地、台词计时、视频提示词模板、三点停验收与 R1–R4 审阅按本机 H3 / Wan 链路改写。多人物走位、复杂机位、跨轴或狭窄空间的镜头在 G2 前补一次预演，产物写 `01_series/director/epNN_previs.md`；预演不参与 G3 签字，也不替代 G2。

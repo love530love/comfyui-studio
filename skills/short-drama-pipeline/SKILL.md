@@ -90,6 +90,15 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 退出码 1 = 有 error，不得进入下一阶段；warning 必须逐条处置并写进 `09_logs/agents.md`。
 
+跨集汇总用 `consistency_ledger.py`（只读，产出台账 JSON + Markdown）：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵。ep01 为 legacy 基线，契约错误跳过；ep02 起沿用 `--strict` 规则。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/consistency_ledger.py \
+  --project <project_root> --episodes 1,2 \
+  --export ep02=07_exports/ep02_v1.mp4 \
+  --json <project_root>/09_logs/consistency_ledger.json
+```
+
 ## 分镜与制作机检
 
 以下是从 2026-11-25 团队技能包调研里筛出的硬能力，按本机产线改写为强制检查；其余条目多为提示词模板或平台绑定入口，不引入。
