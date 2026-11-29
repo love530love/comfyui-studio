@@ -150,6 +150,22 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - 派生：两遍 loudnorm（内部真峰再留 1 dB 抵消 AAC 过冲）、bt709 容器标签、faststart；派生后自动复测同一档位。
 - 档位数值与已知边界见 `references/delivery-qc.md`；−16/−14 LUFS 是房内默认，不是平台官方值，不得对外冒充。
 
+## 合规叠层与 AIGC 元数据（G5 出口强制）
+
+`compliance_overlay.py` 把 `compliance-cn.md` §2 要求的像素标识与容器标签一次生成，且**不改时长**：0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）+ 右上角常驻「AI生成」角标；视频重编、音频 stream-copy；随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`，不编造真值）。每次构建自动复测时长/帧率/画幅/音频参数/标签，不复测不通过（退出码 20）。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps 像素验证），其他竖屏尺寸按比例缩放。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/compliance_overlay.py \
+  --input <project_root>/07_exports/epNN_vN.mp4 --output <project_root>/07_exports/epNN_ai.mp4 \
+  --title 《剧名》 --episode EP01 --code 〔节目编号：待平台下发〕 --credit 编剧：〔待填〕 \
+  --report <project_root>/09_logs/_delivery_qc/epNN_ai.json
+```
+
+- 顺序：先叠层再 `delivery_qc.py`；叠层改变像素与容器，QC 必须测最终交付件。
+- 封面：`--cover in.jpg --cover-output out.jpg` 在底部安全区叠同句小字。
+- 编号未下发保留占位槽；拿到编号只重编片头段并重跑 QC（`compliance-cn.md` §6）。
+- 只用 `--metadata-only` 可对已叠层文件补标签；`--dry-run` 只打印 ffmpeg 命令。退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。
+
 ## 合规与现场交接（发布 / 对外交付前强制）
 
 - 国内发布前按 `references/compliance-cn.md` 过 P0/P1 清单：备案层级与片头编号、AI 标识四位置 + 元数据（禁止清空 metadata）、内容红线、广告法、未成年人、音乐逐曲授权。三家平台均未公开成片技术规格，厂内母版值不得对外称平台规格；制度处于 2026-09 新规切换期，每 30 天复核。

@@ -22,6 +22,10 @@
 - `references/compliance-cn.md`：国内发布前合规闸门（备案层级与片头编号、AI 标识四位置 + 元数据、内容红线、广告法/未成年人/音乐授权、P0/P1 清单）。三家平台均未公开成片技术规格，厂内母版值不得对外称平台规格；新规切换期每 30 天复核。
 - `references/production-floor.md`：场记与交接规范（take log + NG 枚举、eyeline/screen_direction、VFX handles 每侧计、stems/MHL、27 项 dailies QC），并把缺口映射到现有 manifest 字段。
 
+## 合规叠层与 AIGC 元数据（0.4.7）
+
+`scripts/compliance_overlay.py`：一次生成国内发布所需的像素标识与容器标签，且不改时长——0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）、右上角常驻「AI生成」角标、封面底部小字；视频重编、音频 stream-copy，随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`）。构建后自动复测时长/帧率/画幅/音频参数/标签，退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps，2026-11-29 像素验证）。
+
 ## H3 六段式 prompt 编译器（0.4.5）
 
 `scripts/h3_prompt6.py` 从结构化 plan 编译 MiniMax H3 六段式 prompt：身份锚点只写一次（系列 `anchors` 文件）并强制注入，保留声明逐标签自动对行，可见文字收敛为 canonical 单串，画面侧向断言禁写；随包 59 项检查表（来自 ORDER-05）在编译期机检，block 失败退出码 1。产出 `.prompt.txt` / `.spec.json`（`prompt_spec` + `prompt_sha256`）/ `.check.{json,md}`。用法与 schema 见 `skills/short-drama-pipeline/references/h3-prompt6-compiler.md`。
