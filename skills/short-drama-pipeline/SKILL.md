@@ -164,6 +164,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - 顺序：先叠层再 `delivery_qc.py`；叠层改变像素与容器，QC 必须测最终交付件。
 - 封面：`--cover in.jpg --cover-output out.jpg` 在底部安全区叠同句小字。
 - 编号未下发保留占位槽；拿到编号只重编片头段并重跑 QC（`compliance-cn.md` §6）。
+- 正式发布构建加 `--require-real-ids`：缺编号或任一字段仍含「PLACEHOLDER / 待填 / 〔…〕」→ 判 FAIL（退出码 20），占位值不允许流出。
 - 只用 `--metadata-only` 可对已叠层文件补标签；`--dry-run` 只打印 ffmpeg 命令。退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。
 
 ## 合规与现场交接（发布 / 对外交付前强制）

@@ -29,6 +29,23 @@ class EscapeTests(unittest.TestCase):
         self.assertEqual(co.escape_text("〔编号：待下发〕"), "〔编号：待下发〕")
 
 
+class PlaceholderTests(unittest.TestCase):
+    def test_placeholders_detected(self):
+        problems = co.placeholder_problems("〔节目编号：待平台下发〕", "编剧：〔待填〕",
+                                           "PLACEHOLDER-provider-code", "PLACEHOLDER-content-id")
+        self.assertEqual(len(problems), 4, problems)
+
+    def test_real_values_pass(self):
+        problems = co.placeholder_problems("GZ-2026-0037-01", "编剧：某某",
+                                           "abc123", "cid-0001")
+        self.assertEqual(problems, [])
+
+    def test_missing_code_fails(self):
+        problems = co.placeholder_problems("", None, "abc123", "cid-0001")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("code missing", problems[0])
+
+
 class FilterTests(unittest.TestCase):
     def test_info_line_order(self):
         lines = co.info_lines("《测试》", "EP01", "占位编号", "编剧：某")
@@ -128,6 +145,22 @@ class BuildTests(unittest.TestCase):
             proc = self.run_script("--cover", str(src), "--cover-output", str(dst))
             self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
             self.assertTrue(dst.is_file())
+
+    def test_require_real_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            clip = self.make_clip(folder)
+            base = ["--input", str(clip), "--output", str(folder / "out.mp4"),
+                    "--title", "《测试》", "--episode", "EP01",
+                    "--intro-seconds", "0.5", "--preset", "ultrafast", "--require-real-ids"]
+            denied = self.run_script(*base)
+            self.assertEqual(denied.returncode, 20, denied.stderr[-1000:])
+            self.assertIn("placeholder", denied.stdout)
+            allowed = self.run_script(
+                *base, "--code", "GZ-2026-0037-01", "--credit", "编剧：某某",
+                "--provider-code", "abc123", "--content-id", "cid-0001",
+            )
+            self.assertEqual(allowed.returncode, 0, allowed.stderr[-1000:] + allowed.stdout[-1000:])
 
     def test_video_and_cover_in_one_run(self):
         with tempfile.TemporaryDirectory() as tmp:

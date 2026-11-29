@@ -164,6 +164,18 @@ def tags_of(info: dict) -> dict:
     return dict(info["format"].get("tags", {}))
 
 
+def placeholder_problems(code: str | None, credit: str | None,
+                         provider_code: str, content_id: str) -> list[str]:
+    problems = []
+    if not code:
+        problems.append("code missing: 发布构建必须提供节目编号")
+    for label, value in (("code", code), ("credit", credit),
+                         ("AIGC_Provider", provider_code), ("AIGC_ContentID", content_id)):
+        if value and ("PLACEHOLDER" in value.upper() or "待" in value or "〔" in value):
+            problems.append(f"{label} still placeholder: {value}")
+    return problems
+
+
 def build_video(args, font: str, dry_run: bool) -> dict:
     ffmpeg = find_ffmpeg("ffmpeg")
     source = args.input.resolve()
@@ -324,6 +336,8 @@ def main() -> int:
     ap.add_argument("--crf", type=int, default=20)
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--report", type=Path, default=None, help="JSON 报告输出路径")
+    ap.add_argument("--require-real-ids", action="store_true",
+                    help="发布构建：编号/提供者/内容编号仍为占位时判 FAIL")
     ap.add_argument("--dry-run", action="store_true", help="只打印 ffmpeg 命令")
     args = ap.parse_args()
     args.metadata = not args.no_metadata
@@ -369,6 +383,9 @@ def main() -> int:
             except (ValueError, ZeroDivisionError):
                 pass
             problems = verify(built["before"], after, built["tags"], fps)
+            if args.require_real_ids:
+                problems += placeholder_problems(args.code, args.credit,
+                                                 args.provider_code, args.content_id)
             report["probes"] = {"before": summarize(built["before"]), "after": summarize(after)}
             report["tags_after"] = tags_of(after)
             report["checks"] = {"problems": problems, "verdict": "PASS" if not problems else "FAIL"}
