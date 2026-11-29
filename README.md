@@ -14,6 +14,10 @@
 | 技能 `comfyui-video` | Wan2.1 文生视频、图生视频、动作迁移，非阻塞任务与 `gifs` 输出处理 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## H3 六段式 prompt 编译器（0.4.5）
+
+`scripts/h3_prompt6.py` 从结构化 plan 编译 MiniMax H3 六段式 prompt：身份锚点只写一次（系列 `anchors` 文件）并强制注入，保留声明逐标签自动对行，可见文字收敛为 canonical 单串，画面侧向断言禁写；随包 59 项检查表（来自 ORDER-05）在编译期机检，block 失败退出码 1。产出 `.prompt.txt` / `.spec.json`（`prompt_spec` + `prompt_sha256`）/ `.check.{json,md}`。用法与 schema 见 `skills/short-drama-pipeline/references/h3-prompt6-compiler.md`。
+
 ## 跨集一致性台账（0.4.4）
 
 `scripts/consistency_ledger.py` 只读聚合多集产出：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵，落 `09_logs/consistency_ledger.{json,md}`。G4/G5 视频按素材余量（剪辑内裁切）判定，成片必须与分镜合计闭合；ep01 legacy 基线跳过契约断言。

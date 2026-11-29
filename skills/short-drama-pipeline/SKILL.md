@@ -99,6 +99,25 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
   --json <project_root>/09_logs/consistency_ledger.json
 ```
 
+## H3 六段式 prompt 编译器（ep03 起强制）
+
+手写 prompt 的单段散文会在镜与镜之间漂移锚点措辞，并把"三杯不动"这类保留约束稀释成形容词。`h3_prompt6.py` 从结构化 plan 编译六段式 prompt（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music），身份措辞只写在系列 `anchors` 文件一处，编译时注入；同时跑随包 checklist（59 项，block 41 / warn 18）。block 失败退出码 1，不得提交生成；`REVIEW` 项是需要人工复核的项，不是通过。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_prompt6.py \
+  --plan <project_root>/01_series/continuity/prompt6_plans/ep03_s001.yaml \
+  --anchors <project_root>/01_series/continuity/prompt6_anchors.yaml \
+  --out-dir <project_root>/09_logs/prompt6
+```
+
+产出 `<shot>.prompt.txt` 六段全文（整段透传进 `MiniMaxH3ImageToVideo.prompt`，只传 detailed 段会让保留声明失效）、`<shot>.spec.json`（manifest 旁挂 `prompt_spec` + `prompt_sha256`）、`<shot>.check.{json,md}`。硬规则：
+
+- 画面侧向断言（"on the right side of the image" 一类）禁止写进 prompt（DD-14），侧向一律走生成后抽帧核验。
+- 可见文字收敛为 canonical 串（如 `#037`），由 `visible_text` 逐镜声明；空列表才允许写 `no readable text anywhere in frame`，二者并存被 DD-13 拦下。
+- 末拍 `end_s` 必须 < `trim_seconds` ≤ `length_frames/24`（默认 124 帧 ≈ 5.167s），关键动作落在裁切尾巴里等于没拍（DD-15）。
+
+输入 schema、plan 示例与规则见 `references/h3-prompt6-compiler.md`；检查表来源为 ORDER-05 交付的 59 项（`references/h3_prompt6_checklist.json`）。
+
 ## 分镜与制作机检
 
 以下是从 2026-11-25 团队技能包调研里筛出的硬能力，按本机产线改写为强制检查；其余条目多为提示词模板或平台绑定入口，不引入。
