@@ -135,6 +135,23 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 镜头语法、空间九格、表演落地、视频提示词模板（单首帧 / 多参考 / 首尾帧）、三点停验收与 R1–R4 审阅见 `references/shot-and-video-craft.md`。多人物走位、复杂机位、跨轴或狭窄空间的镜头，在 G2 前补一次预演（Blender MCP 优先），产物写 `01_series/director/epNN_previs.md`；预演不参与 G3 签字，也不替代 G2。
 
+## 短镜头成套与断点续做（ep03 起强制）
+
+生成模型对长镜头、多元素和画面文字的一致性不可靠，成片按 3–5 秒短镜头拼装，一致性靠契约与接力锁住。`short_shot_kit.py` 提供五个子命令，规则、schema 与已知限制见 `references/short-shot-kit.md`：
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/short_shot_kit.py \
+  manifest --project <project_root> --episode 2 --prev <project_root>/09_logs/short_shot_manifest_ep01.json
+```
+
+- `manifest`：逐镜导出 `state_in/state_out/state_delta`、转场、`chain_from`、资产引用与验收要点；`--prev` 跨集比对状态继承与资产 sha256 漂移，`asset_report` 覆盖 `contracts.asset_locks`。
+- `handoff`：抽最新导出件尾帧存 `01_series/continuity/handoff/epNN_tail.png`，记录时长/哈希/`end_state`；下一集从该尾帧与状态起跑，断点续做不重放全剧。
+- `text`：透明 PNG 按四边形透视合成，分段四边形跟随慢速运镜；单次 ffmpeg 叠全部层、音频直拷，**必须**给输出 `-t`（`-loop 1` 图片输入是无限流）并回读时长校验。
+- `qc`：多尺度模板匹配 + 空白区边缘密度，输出 JSON 与逐行判定；两者都是弱证据，阈值要用已知好/坏帧校准，签字仍由人做。
+- `pace`：按静帧/运镜词/叠层审计 `long_static`、`long_shot`、`beat_missing`、`still_run`、`hook_gap`，给出建议裁切量与 `trimmed_total`。
+
+生成画面一律不写可读文字（标签、号码、屏幕通知、UI），全部走 `text` 后期合成；近似侧对、无法稳定贴四边形的屏幕必须改构图或重拍，不得硬合。
+
 ## 交付 QC 与母版派生（G5 后强制）
 
 成片导出后先过 `delivery_qc.py`，再决定是否用 `delivery_master.py` 生成平台派生件。QC 只读主片，报告写 `09_logs/_delivery_qc/`；派生件写 `07_exports/delivery/`，视频流原样拷贝、只做音频归一与容器标签。
@@ -207,6 +224,10 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - [ ] 道具尺度/品类/品牌目检通过（无巨型杯、无瓶罐混入、无真实品牌）
 - [ ] 头盔贴纸位置（仅后壳、正面零出现）、持物手、单疤、雨衣 037 四项一致性通过
 - [ ] 关键帧无模型烘焙的 UI/文字；界面文字来自透明 PNG 层且逐帧对位
+- [ ] 短镜头清单时长闭合、`state_delta` 逐镜可解释；跨集 `state_out→state_in` 与资产哈希无未处置漂移
+- [ ] 尾帧接力文件与 `end_state` 已落盘，中断集可从 handoff 直接续跑
+- [ ] 节奏审计无未处置的 `long_static` / `still_run` / `hook_gap`
+- [ ] 标签/号码/屏幕文字由 `short_shot_kit.py text` 合成，输出时长与底片一致（护栏通过）
 - [ ] 配音逐句 ASR 复验无吞字，适配后仍在字幕窗内（atempo ≤ 1.3），且不与下一句重叠
 - [ ] `tts_manifest.json` 每行 `text` 与时间线字幕逐字一致（改词必须重配该行）
 - [ ] 字幕无错别字，配音与字幕逐句对齐

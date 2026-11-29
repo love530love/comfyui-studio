@@ -26,6 +26,10 @@
 
 `scripts/compliance_overlay.py`：一次生成国内发布所需的像素标识与容器标签，且不改时长——0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）、右上角常驻「AI生成」角标、封面底部小字；视频重编、音频 stream-copy，随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`）。构建后自动复测时长/帧率/画幅/音频参数/标签，退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps，2026-11-29 像素验证）。同一调用可同时给 `--input/--output` 与 `--cover/--cover-output`，视频与封面分两段独立构建（0.4.8 修复了给 `--cover` 时跳过视频的缺陷）。发布构建加 `--require-real-ids`：编号为空或任何字段仍是「PLACEHOLDER / 待填 / 〔…〕」占位时直接判 FAIL（退出码 20），防止占位值被打包上传（0.4.9）。
 
+## 短镜头套件、断点续做与后期文字（0.5.0）
+
+`scripts/short_shot_kit.py` 把用户提出的基础问题做成五个子命令：`manifest` 逐镜导出进/出状态、转场、接力来源、资产引用与验收要点，并可跨集比对状态继承与资产 sha256 漂移；`handoff` 抽成片尾帧 + `end_state` 落盘，下一集从中断处直接续跑；`text` 用四边形透视把透明 PNG 标签/号码/屏幕文字确定性合成进短镜头（分段四边形跟随运镜，带时长护栏，防 `-loop` 无限编码）；`qc` 做多尺度模板匹配与空白区边缘密度筛查；`pace` 审计 `long_static` / `long_shot` / `beat_missing` / `still_run` / `hook_gap` 并给出裁切建议。设计前提是生成模型对长镜头、多元素与画面文字不可靠，成片按 3–5 秒短镜头拼装、文字全部走后期。在《第37单》实测：ep01/ep02 清单与 handoff 落盘，ep02 节奏审计给出 1.5 s 裁切建议，ep02_s024 三杯标签按两段时间片四边形合成并通过时长校验（4.0 s 与底片一致）。规则与限制见 `skills/short-drama-pipeline/references/short-shot-kit.md`。
+
 ## H3 六段式 prompt 编译器（0.4.5）
 
 `scripts/h3_prompt6.py` 从结构化 plan 编译 MiniMax H3 六段式 prompt：身份锚点只写一次（系列 `anchors` 文件）并强制注入，保留声明逐标签自动对行，可见文字收敛为 canonical 单串，画面侧向断言禁写；随包 59 项检查表（来自 ORDER-05）在编译期机检，block 失败退出码 1。产出 `.prompt.txt` / `.spec.json`（`prompt_spec` + `prompt_sha256`）/ `.check.{json,md}`。用法与 schema 见 `skills/short-drama-pipeline/references/h3-prompt6-compiler.md`。
