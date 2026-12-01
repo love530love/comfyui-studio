@@ -315,6 +315,8 @@ def summarize(info: dict) -> dict:
 
 
 def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="Burn CN compliance marks and stamp AIGC metadata.")
     ap.add_argument("--input", type=Path, help="source episode mp4")
     ap.add_argument("--output", type=Path, help="overlaid mp4 (video mode) or remuxed mp4 (--metadata-only)")

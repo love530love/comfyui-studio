@@ -24,7 +24,7 @@
 
 ## 合规叠层与 AIGC 元数据（0.4.8）
 
-`scripts/compliance_overlay.py`：一次生成国内发布所需的像素标识与容器标签，且不改时长——0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）、右上角常驻「AI生成」角标、封面底部小字；视频重编、音频 stream-copy，随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`）。构建后自动复测时长/帧率/画幅/音频参数/标签，退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps，2026-11-29 像素验证）。同一调用可同时给 `--input/--output` 与 `--cover/--cover-output`，视频与封面分两段独立构建（0.4.8 修复了给 `--cover` 时跳过视频的缺陷）。发布构建加 `--require-real-ids`：编号为空或任何字段仍是「PLACEHOLDER / 待填 / 〔…〕」占位时直接判 FAIL（退出码 20），防止占位值被打包上传（0.4.9）。
+`scripts/compliance_overlay.py`：一次生成国内发布所需的像素标识与容器标签，且不改时长——0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）、右上角常驻「AI生成」角标、封面底部小字；视频重编、音频 stream-copy，随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`）。构建后自动复测时长/帧率/画幅/音频参数/标签，退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps，2026-11-29 像素验证）。同一调用可同时给 `--input/--output` 与 `--cover/--cover-output`，视频与封面分两段独立构建（0.4.8 修复了给 `--cover` 时跳过视频的缺陷）。发布构建加 `--require-real-ids`：编号为空或任何字段仍是「PLACEHOLDER / 待填 / 〔…〕」占位时直接判 FAIL（退出码 20），防止占位值被打包上传（0.4.9）。0.5.1 起脚本入口把 stdout/stderr 强制为 UTF-8，管道调用不再因系统 locale 为 cp1252 时输出中文 JSON 崩溃（此前会让退出码从 20/0 变成 1，绕过发布闸门判定）。
 
 ## 短镜头套件、断点续做与后期文字（0.5.0）
 
