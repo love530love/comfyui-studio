@@ -81,7 +81,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 3. **变化必须被看见**：`cut`/`chain`/`insert` 不允许状态变化；摘头盔、换手、换装、添伤必须用 `state_change` 镜，跨时间/地点用 `time_jump`，并写 `transition.motivated_by`。
 4. **不越轴**：同场 `axis_side` 固定 A 或 B；翻转必须配中性镜或新场。同场运动方向不得无故反转。
 5. **Prompt 锁**：角色锚点逐字复制进 `prompt`，负面必填词逐字进 `negative`；`present` 道具必须有道具锚点。
-6. **三道图检**：G3 关键帧接触表、G4 视频首尾帧边界表、G5 成片切点对账；机检脚本只负责契约与拼图，签字仍由人做。
+6. **三道图检**：G3 关键帧接触表、G4 视频首尾帧边界表、G5 成片切点对账；机检脚本只负责契约与拼图，签字仍由人做。G3 签字时逐镜产出**动态风险卡** `g4_watch`（复合件位置、握持关系、台面/背景陈设、道具颜色），G4 判读先核对风险项——静态合格的复合件常在动态暴露。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/check_continuity.py \
@@ -117,8 +117,18 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - 画面侧向断言（"on the right side of the image" 一类）禁止写进 prompt（DD-14），侧向一律走生成后抽帧核验。
 - 可见文字收敛为 canonical 串（如 `#037`），由 `visible_text` 逐镜声明；空列表才允许写 `no readable text anywhere in frame`，二者并存被 DD-13 拦下。
 - 末拍 `end_s` 必须 < `trim_seconds` ≤ `length_frames/24`（默认 124 帧 ≈ 5.167s），关键动作落在裁切尾巴里等于没拍（DD-15）。
+- G4 提交闸：手写 prompt 不得直接提交 H3，G4 批次一律经 `h3_prompt6.py` 编译（ep03 regen8 手写 prompt 重犯 F20 否定枚举的反例）。
 
 输入 schema、plan 示例与规则见 `references/h3-prompt6-compiler.md`；检查表来源为 ORDER-05 交付的 59 项（`references/h3_prompt6_checklist.json`）。
+
+## Take 预算帽与镜头可行性分级（ep04 起强制）
+
+返工是本产线最贵的环节（ep02 单集 ≈56 takes、单镜最多 8 次；ep03 s008/s009 幽灵脸两连败）。两条硬规则：
+
+1. **预算帽**：每镜 H3 重抽 ≤3 次（含首次）。第 3 次仍 FAIL 强制确定性路线（静帧+编辑运镜 / 程序化复合 / 拆镜），并在 verdict 记录三次失败归因。第 2 次失败起，重抽必须改变性质（删锚点句 / 否定枚举改正向 / 改构图），仅换 seed 不算新尝试。
+2. **G2 分级**：分镜阶段给每镜标 `h3_feasibility`——A 表演镜（单人表情/环境/情绪）直渲，预算 2 takes；B 复合交互镜（手-物交互、多人正面大脸同框、狭窄空间调度）设计即按确定性路线，或预算 3 takes 且第 2 次失败即降级；C 文字/屏 UI 镜不进 H3 表演生成，走空白载体 + 后期叠层。新场景首镜先行通过后才成批渲（场景探路）。
+
+分级与处置依据 `references/failure-modes.md`（F19 幽灵脸、F20 否定枚举召景、F21 烧录字幕）。
 
 ## 分镜与制作机检
 
@@ -208,7 +218,10 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 ## 验收清单
 
 - [ ] 每集时长 60–90 秒，`sum(duration)` 与 `duration_target` 精确闭合，镜头数与分镜表一致
-- [ ] 每镜只有一个 `beat`；台词估算时长（4.5 字/秒）不超镜头时长
+- [ ] 每镜只有 3–5 秒且只有一个 `beat`；台词估算时长（4.5 字/秒）不超镜头时长
+- [ ] 每镜 takes ≤3；第 3 次失败已转确定性路线并记录三次归因（仅换 seed 的重抽不算新尝试）
+- [ ] G2 已标 `h3_feasibility`（A/B/C）；B/C 类按对应路线设计，新场景首镜已探路
+- [ ] G4 prompt 全部经 `h3_prompt6.py` 编译（block 0）；G3 动态风险卡 `g4_watch` 已逐项核对
 - [ ] 每场有九格空间基准与轴线侧；相邻镜的位置、视线、持物手、动作进度可衔接
 - [ ] 视频提示词按 `shot-and-video-craft.md` 的契约写：原台词、说话者口型、OS/VO 不张口、具体声源、起终状态齐全
 - [ ] 同场景连续镜头已按 `chain_from` 做尾帧接力，相邻镜无光影/站位跳变

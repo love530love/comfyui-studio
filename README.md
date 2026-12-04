@@ -26,6 +26,10 @@
 
 `scripts/compliance_overlay.py`：一次生成国内发布所需的像素标识与容器标签，且不改时长——0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）、右上角常驻「AI生成」角标、封面底部小字；视频重编、音频 stream-copy，随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`）。构建后自动复测时长/帧率/画幅/音频参数/标签，退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps，2026-11-29 像素验证）。同一调用可同时给 `--input/--output` 与 `--cover/--cover-output`，视频与封面分两段独立构建（0.4.8 修复了给 `--cover` 时跳过视频的缺陷）。发布构建加 `--require-real-ids`：编号为空或任何字段仍是「PLACEHOLDER / 待填 / 〔…〕」占位时直接判 FAIL（退出码 20），防止占位值被打包上传（0.4.9）。0.5.1 起脚本入口把 stdout/stderr 强制为 UTF-8，管道调用不再因系统 locale 为 cp1252 时输出中文 JSON 崩溃（此前会让退出码从 20/0 变成 1，绕过发布闸门判定）。
 
+## Take 预算帽与镜头可行性分级（0.5.2）
+
+把 ep01–ep03 的返工账固化进流程（复盘见 order37 `09_logs/RETRO_20261204.md`）：每镜 H3 重抽 ≤3 次，第 3 次仍 FAIL 强制转确定性路线（静帧+运镜 / 程序化复合 / 拆镜），第 2 次失败起重抽必须改变性质而非仅换 seed；G2 分镜阶段给每镜标 `h3_feasibility`（A 表演镜直渲 / B 复合交互镜按确定性路线或降级 / C 文字屏 UI 走后期），新场景首镜先行探路；G3 签字产出动态风险卡 `g4_watch`，G4 判读先核对；G4 prompt 一律经 `h3_prompt6.py` 编译，手写 prompt 不得直接提交。失败模式库新增 F19 幽灵脸/分身、F20 否定枚举召景、F21 台词镜烧错字幕。
+
 ## 短镜头套件、断点续做与后期文字（0.5.0）
 
 `scripts/short_shot_kit.py` 把用户提出的基础问题做成五个子命令：`manifest` 逐镜导出进/出状态、转场、接力来源、资产引用与验收要点，并可跨集比对状态继承与资产 sha256 漂移；`handoff` 抽成片尾帧 + `end_state` 落盘，下一集从中断处直接续跑；`text` 用四边形透视把透明 PNG 标签/号码/屏幕文字确定性合成进短镜头（分段四边形跟随运镜，带时长护栏，防 `-loop` 无限编码）；`qc` 做多尺度模板匹配与空白区边缘密度筛查；`pace` 审计 `long_static` / `long_shot` / `beat_missing` / `still_run` / `hook_gap` 并给出裁切建议。设计前提是生成模型对长镜头、多元素与画面文字不可靠，成片按 3–5 秒短镜头拼装、文字全部走后期。在《第37单》实测：ep01/ep02 清单与 handoff 落盘，ep02 节奏审计给出 1.5 s 裁切建议，ep02_s024 三杯标签按两段时间片四边形合成并通过时长校验（4.0 s 与底片一致）。规则与限制见 `skills/short-drama-pipeline/references/short-shot-kit.md`。
