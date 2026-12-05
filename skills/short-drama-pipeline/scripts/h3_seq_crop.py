@@ -7,6 +7,10 @@ ep04 s018 take 4 就因为用它而误判过一次 PASS/FAIL。所以这里只�
 裁图前必须先跑 --grid：两次凭整帧缩略图目测坐标，分别裁到了墙面挂图和柜体面板加手肘，坐标口径是
 "显示像素"而非"原生像素"。网格图给出每 96px 的数字标签，框要从它上面读，不能靠眼睛估。
 
+越界的框会被夹进帧内并打出 CLAMPED 警告（ep04 s018 第 3 次目测 x1=1490、第 4 次 x1=800 都超过宽 768，
+连"正确"那次也是），空框直接报错。夹框只证明坐标读错了，不会把裁错位置的内容纠正回来，所以 --grid
+仍是唯一可靠的读坐标方式。
+
 用法:
   python h3_seq_crop.py <video> <out.png> --grid [n ...]
   python h3_seq_crop.py <video> <out.png> --box x0 y0 x1 y1 [--zoom 4] n1 n2 ...
@@ -40,6 +44,14 @@ def read_frames(video: str, want: set[int]) -> tuple[dict[int, np.ndarray], int]
     if len(got) != len(want):
         print("MISSING", sorted(want - set(got)), f"video has {i + 1} frames")
     return got, i + 1
+
+
+def clamp_box(box, w, h):
+    """Return (clamped box, notes). A box read off a scaled preview is in display pixels, so it routinely
+    lands partly outside the native frame; silently cropping to whatever remains looks like a clean result."""
+    c = tuple(max(0, min(v, lim)) for v, lim in zip(box, (w, h, w, h)))
+    notes = [f"{name} {v}->{cv}" for name, v, cv in zip(("x0", "y0", "x1", "y1"), box, c) if v != cv]
+    return c, notes
 
 
 def grid(frame: np.ndarray, step: int) -> np.ndarray:
@@ -77,9 +89,13 @@ def main() -> int:
             continue
         tile = grid(got[n], args.step) if args.grid else got[n]
         if not args.grid:
-            x0, y0, x1, y1 = args.box
             h, w = tile.shape[:2]
-            crop = tile[max(0, min(h, y0)):max(0, min(h, y1)), max(0, min(w, x0)):max(0, min(w, x1))]
+            (x0, y0, x1, y1), notes = clamp_box(args.box, w, h)
+            if notes:
+                print(f"n{n}: BOX OUT OF {w}x{h}, CLAMPED: " + ", ".join(notes))
+            crop = tile[y0:y1, x0:x1]
+            if crop.size == 0:
+                raise SystemExit(f"n{n}: box {args.box} selects nothing in a {w}x{h} native frame")
             tile = cv2.resize(crop, (int(crop.shape[1] * args.zoom), int(crop.shape[0] * args.zoom)),
                               interpolation=cv2.INTER_LANCZOS4)
         cv2.putText(tile, f"n{n}", (10, 34), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2)

@@ -8,10 +8,11 @@ that is invisible in a thumbnail strip and it corrupts every other measurement: 
 scale 0.005-1.4130 and rot +/-176 degrees, which look like catastrophic camera drift but are the
 fingerprint of the cut. So this check runs BEFORE any camera-lock or drift measurement.
 
-Reading the numbers: on this pipeline a normal continuous shot peaks below 5 and stays under 8.6 in
-the delivered window, while a real cut is a single isolated spike of 87-105. The default threshold of
-20 separates the two with a wide margin. A spike inside the used window means the trim is invalid;
-the longest cut-free trim is (spike frame - 1) / fps.
+Reading the numbers: measured on the 13 ep04 take-2 shots (09_logs/take2_cutdiff_all.log), an accepted
+continuous shot peaks between 1.7 and 8.6 inside the delivered window — s022 8.6, s021 7.2, s003 5.1 are
+the three above 5 — while a real cut is a single isolated spike, 87.8 on s017 and 105.4 on s013. The default
+threshold of 20 sits 2.3x above the worst accepted peak and 4.4x below the mildest cut. A spike inside the
+used window means the trim is invalid; the longest cut-free trim is (spike frame - 1) / fps.
 """
 
 from __future__ import annotations

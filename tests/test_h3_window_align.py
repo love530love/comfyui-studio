@@ -82,6 +82,19 @@ class WindowAlignTests(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("prompt_sha256", out.stdout)
 
+    def test_shot_absent_from_a_loaded_shotlist_fails(self):
+        self.write("ep04_s017", plan=2.0, spec=2.0, shotlist=2.0, manifest=2.0)
+        self._shotlist("ep04_s099", 2.0)
+        out = self.run_gate(extra=("--only", "ep04_s017"))
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("absent from the shotlist", out.stdout)
+
+    def test_missing_prompt_sha_fails(self):
+        self.write("ep04_s017", plan=2.0, spec=2.0, shotlist=2.0, manifest=2.0, psha="")
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1, out.stdout)
+        self.assertIn("recorded in neither", out.stdout)
+
     def test_dd15_last_beat_not_before_trim(self):
         self.write("ep04_s017", plan=2.0, spec=2.0, shotlist=2.0, manifest=2.0, last_beat=2.0)
         out = self.run_gate()

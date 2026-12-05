@@ -31,6 +31,7 @@ class EscapeTests(unittest.TestCase):
 
 class PlaceholderTests(unittest.TestCase):
     def test_placeholders_detected(self):
+        # four placeholder *strings*; the empty-value branch is the two test_missing_* cases below
         problems = co.placeholder_problems("〔节目编号：待平台下发〕", "编剧：〔待填〕",
                                            "PLACEHOLDER-provider-code", "PLACEHOLDER-content-id")
         self.assertEqual(len(problems), 4, problems)

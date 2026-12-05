@@ -138,6 +138,7 @@ def main() -> int:
         order = wanted
 
     vals: dict[str, dict] = {sid: {} for sid in order}
+    loaded = {name for name, _ in sources}
     for name, table in sources:
         for sid in order:
             if sid in table:
@@ -158,6 +159,15 @@ def main() -> int:
         meta = got.get("spec", {})
         meta = {**meta, "man_psha": got.get("manifest", {}).get("psha", "")}
         fails, warns = check(sid, plan, spec, shot, man, tl, meta, args.fps, args.tol)
+        if plan is not None or spec is not None:
+            if "shotlist" in loaded and shot is None:
+                fails.append("in the plan but absent from the shotlist; build_cut reads duration and would raise")
+            if man is not None:
+                a, b = meta.get("psha", ""), meta.get("man_psha", "")
+                if not a and not b:
+                    fails.append("prompt_sha256 recorded in neither spec nor manifest, so nothing backs the pixel")
+                elif not a or not b:
+                    fails.append(f"only one side records prompt_sha256 (spec {a[:12] or '-'}, manifest {b[:12] or '-'})")
         verdict = "FAIL " + "; ".join(fails) if fails else ("warn" if warns else "ok")
         for w in warns:
             print(f"{sid:<12}   warn: {w}")

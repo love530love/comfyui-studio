@@ -61,6 +61,39 @@ class RoutingTests(unittest.TestCase):
         rows = [(i, "scale=0.999 dx=+1 dy=+2 rot=+0.0deg", 400) for i in (16, 30, 44, 58)]
         self.assertFalse(lock.low_texture(rows, 60))
 
+    def test_one_usable_fit_leaves_the_orb_route(self):
+        """The ep04 s013 take 3 shape: two dense fits that pass, plus a 189px jump the fit list never sees."""
+        self.assertTrue(lock.prefer_anchor(False, [(25, lock.parse_row("scale=0.9994 dx=+0.6 dy=-18.2 rot=-0.21deg"), 400)]))
+        self.assertFalse(lock.prefer_anchor(False, [(25, {"scale": "1.0"}), (82, {"scale": "1.0"})]))
+        self.assertTrue(lock.prefer_anchor(True, [(25, {"scale": "1.0"}), (82, {"scale": "1.0"})]))
+
+
+@needs_cv
+class AnchorClaimTests(unittest.TestCase):
+    """A blank corner self-matches at conf 1.000 with zero shift, so the anchor route needs to know when it
+    measured nothing rather than reporting the shot locked."""
+
+    def test_measured_s012_numbers_may_claim_a_lock(self):
+        self.assertEqual(lock.anchor_claimable(23.95, 8, 9, 9, 3.0, 2), [])
+
+    def test_flat_template_cannot_claim(self):
+        why = lock.anchor_claimable(0.0, 8, 9, 9, 3.0, 2)
+        self.assertEqual(len(why), 1)
+        self.assertIn("平板", why[0])
+
+    def test_single_row_cannot_claim(self):
+        self.assertIn("只有 1 个可比采样 < 2", lock.anchor_claimable(20.0, 1, 9, 9, 3.0, 2))
+
+    def test_decode_shortfall_cannot_claim(self):
+        self.assertIn("解码缺帧 5", lock.anchor_claimable(20.0, 8, 9, 4, 3.0, 2))
+
+    def test_empty_window_lists_every_reason(self):
+        self.assertEqual(len(lock.anchor_claimable(0.0, 0, 9, 2, 3.0, 2)), 3)
+
+    def test_flattest_real_ep04_corner_clears_the_default_floor(self):
+        # s021's chosen corner is the weakest on the episode; the floor must not silence a real shot.
+        self.assertEqual(lock.anchor_claimable(8.59, 8, 9, 9, 3.0, 2), [])
+
 
 @needs_cv
 class GeometryTests(unittest.TestCase):
@@ -83,17 +116,28 @@ class GeometryTests(unittest.TestCase):
     def test_anchor_measures_corner_displacement(self):
         base = textured()
         shifted = np.roll(base, 37, axis=1)
-        k, conf, rows = lock.anchor_lock({2: base, 40: shifted}, [2, 40], 96)
+        k, conf, std, rows = lock.anchor_lock({2: base, 40: shifted}, [2, 40], 96)
         self.assertGreater(conf, 0.9)
+        self.assertGreater(std, 3.0)
         d = lock.parse_row(rows[0][1])
         self.assertEqual(abs(int(d["dx"])), 37)
 
     def test_anchor_on_identical_frames_reports_no_motion(self):
         base = textured()
-        _, _, rows = lock.anchor_lock({2: base, 40: base.copy()}, [2, 40], 96)
+        _, conf, std, rows = lock.anchor_lock({2: base, 40: base.copy()}, [2, 40], 96)
+        self.assertGreater(std, 3.0)
         for _, r in rows:
             d = lock.parse_row(r)
             self.assertEqual((int(d["dx"]), int(d["dy"])), (0, 0))
+
+    def test_flat_corner_scores_perfectly_while_measuring_nothing(self):
+        """The hole this closes: a solid-color frame matches itself at conf 1.000 with zero shift, so score
+        alone cannot tell a locked camera from a blank wall."""
+        blank = {i: np.full((320, 320, 3), 90, np.uint8) for i in (2, 40, 78)}
+        k, conf, std, rows = lock.anchor_lock(blank, [2, 40, 78], 96)
+        self.assertEqual(std, 0.0)
+        self.assertTrue(all("dx=+0 dy=+0" in r for _, r in rows))
+        self.assertIn("平板", lock.anchor_claimable(std, len(rows), 3, 3, 3.0, 2)[0])
 
 
 if __name__ == "__main__":

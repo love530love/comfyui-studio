@@ -5,23 +5,32 @@ Two mechanisms, chosen by the match count: ORB + RANSAC affine gives scale / dx 
 reference frame, which is what a locked-off shot should pin near 1 / 0 / 0 / 0. On low-texture frames
 (blank paper, flat counter tops) ORB returns garbage such as rot -100 degrees with 22 matches, so below
 `--low-matches` the ORB numbers are discarded and the script reports four 240px corner template
-displacements instead — corner blocks are usually static background.
+displacements instead — corner blocks are usually static background. A shot with fewer than two usable fits
+takes the same route even when every match count is high: a single frame has no spread, and a loop over
+nothing is how a shot that visibly jumps reports locked.
 
 Order matters: this tool says a shot is not locked, it does not say why, and it deliberately does not
 guess. Extreme scale or rotation has two opposite fixes — a real push-in is accepted as PASS(注), a cut
 needs a new take — and the only cheap discriminator is adjacent-frame difference, which is
-h3_cutdiff.py. Corner-template stability is not that discriminator: measured on ep04, the confirmed cut
-s017 (n51, cutdiff 87.8) drifts its best anchor conf by 0.054, the same as the confirmed push-in s021
-(0.052), while s013's cut gives 0.326. Run cutdiff first; this script only prints the ranges to
-interpret.
+h3_cutdiff.py. Corner-template stability is not that discriminator, see the measured spread below. Run
+cutdiff first; this script only prints the ranges to interpret.
 
-Defaults come from the accepted ep04 batch (s001/s003/s008/s010/s011/s012/s018/s020/s022/s024, all PASS).
-ORB route, high texture: scale deviation <=0.0176, |dx| <=12.9, |dy| <=26.9, |rot| <=0.36; the limits add
-margin. Vertical wander is much larger than horizontal because H3 lets a locked frame creep downward.
-Anchor route, low texture (s012 is the accepted example): the ten accepted shots stay within |dx| <=4 and
-|dy| <=23 at corner confidence >=0.98, while every genuine mover in the episode starts at 142px, so
-`--anchor-shift 40` splits the two clusters with margin on both sides. A corner at confidence ~0.9 can
-itself wander ~23px, which is why this route is looser than the ORB fit.
+Defaults come from the accepted ep04 batch, measured in 09_logs/camera_lock_ep04.json and re-read 2026-12-05.
+ORB route, the nine accepted high-texture shots (s001/s003/s008/s010/s011/s018/s020/s022/s024): scale
+deviation <=0.0176, |dx| <=12.9, |dy| <=26.9, |rot| <=0.36; the limits add margin. Vertical wander is much
+larger than horizontal because H3 lets a locked frame creep downward.
+Anchor route has one accepted sample, s012 (blank paper): |dx| <=1, |dy| <=3 at conf 0.997, while the three
+movers measure |dx| 321-502 (s013/s017/s021), so `--anchor-shift 40` sits between the two clusters. The route
+is looser than the ORB fit because a corner can read conf 0.995 and still shift 26px (s017 n32).
+`--anchor-texture 3` exists because a flat block self-matches: a solid-color test video reports eight rows
+of `dx=+0 dy=+0 conf=1.000`, which is a perfect score for measuring nothing. The flattest real ep04 corner
+measures std 8.6, so the floor separates the two without touching a real shot; unmeasurable shots exit 1 as
+`unmeasured`, never as locked.
+
+Cut versus push-in: corner-template confidence spread is NOT a discriminator and this script does not try.
+Measured 2026-12-05 on 09_logs/anchor_spread_ep04.txt: the confirmed cut s017 spreads 0.054 while the
+confirmed push-in s021 spreads 0.102, i.e. the ordering is even inverted, and the accepted static s012
+spreads 0.002. Run h3_cutdiff.py to tell the two apart; this script only prints the ranges to interpret.
 """
 
 from __future__ import annotations
@@ -108,8 +117,22 @@ def ranges(parsed: list[tuple[int, dict, int]]) -> str:
             f"|dx| up to {max(dx):.0f}, |dy| up to {max(dy):.0f}")
 
 
-def anchor_lock(fr: dict, idxs: list[int], corner: int) -> tuple[str, float, list[tuple[int, str]]]:
-    """Four corner templates from the reference frame, matched into every later sampled frame."""
+def prefer_anchor(low: bool, parsed: list) -> bool:
+    """A single usable fit has no spread, so the ORB branch would compare nothing and print locked. It fires
+    when the delivered window collapses to one or two decodable samples; `anchor_claimable` then refuses the
+    claim instead. Reproduced by --trim 0.08 on ep04 s012 (used=[2,2], samples=1) and by
+    tests/test_h3_camera_lock.py::test_one_usable_fit_leaves_the_orb_route."""
+    return low or len(parsed) < 2
+
+
+def anchor_lock(fr: dict, idxs: list[int], corner: int) -> tuple[str, float, float, list[tuple[int, str]]]:
+    """Four corner templates from the reference frame, matched into every later sampled frame.
+
+    Also returns the chosen template's own gray-level standard deviation, which is the honesty check: a flat
+    block (blank paper, dark wall) self-matches at conf 1.000 with dx=dy=0 in every frame, so it reads as a
+    perfectly locked camera while measuring nothing. Mean confidence is taken over the later frames only;
+    including the reference frame injects a constant 1.0 and inflates a weak corner.
+    """
     ref = fr[idxs[0]]
     h, w = ref.shape[:2]
     s = min(corner, w // 2, h // 2)
@@ -118,7 +141,9 @@ def anchor_lock(fr: dict, idxs: list[int], corner: int) -> tuple[str, float, lis
     cands = {k: (g0[y:y + s, x:x + s], (x, y)) for k, (x, y) in boxes.items()}
     maps = {i: {k: cv2.matchTemplate(cv2.cvtColor(fr[i], cv2.COLOR_BGR2GRAY), t, cv2.TM_CCOEFF_NORMED)
                 for k, (t, _) in cands.items()} for i in idxs if i in fr}
-    scores = {k: float(np.mean([maps[i][k].max() for i in idxs if i in maps])) for k in cands}
+    later = [i for i in idxs[1:] if i in maps]
+    # A collapsed window has nothing to match into; the empty mean would be NaN, which is not even valid JSON.
+    scores = {k: float(np.mean([maps[i][k].max() for i in later])) if later else 0.0 for k in cands}
     best = max(scores, key=lambda k: scores[k])
     x0, y0 = cands[best][1]
     rows = []
@@ -127,7 +152,21 @@ def anchor_lock(fr: dict, idxs: list[int], corner: int) -> tuple[str, float, lis
             continue
         _, mx, _, loc = cv2.minMaxLoc(maps[i][best])
         rows.append((i, f"dx={loc[0] - x0:+d} dy={loc[1] - y0:+d} conf={mx:.3f}"))
-    return best, scores[best], rows
+    return best, scores[best], float(cands[best][0].std()), rows
+
+
+def anchor_claimable(std: float, rows: int, sampled: int, decoded: int, texture: float,
+                     min_rows: int) -> list[str]:
+    """Reasons the corner route may not claim a lock; empty means it may. One flat corner or one row proves
+    nothing, and missing frames mean the window that was asked for was never looked at."""
+    why = []
+    if std < texture:
+        why.append(f"模板灰度标准差 {std:.2f} < {texture:g}（近平板，自匹配恒为满分）")
+    if rows < min_rows:
+        why.append(f"只有 {rows} 个可比采样 < {min_rows}")
+    if decoded < sampled:
+        why.append(f"解码缺帧 {sampled - decoded}")
+    return why
 
 
 def main() -> int:
@@ -149,9 +188,16 @@ def main() -> int:
     ap.add_argument("--max-shift-x", type=float, default=20.0)
     ap.add_argument("--max-shift-y", type=float, default=30.0)
     ap.add_argument("--anchor-shift", type=float, default=40.0,
-                    help="displacement limit for the low-texture corner route, which is noisier than an ORB fit")
+                    help="per-axis px limit for the low-texture corner route, which is noisier than an ORB fit")
+    ap.add_argument("--anchor-texture", type=float, default=3.0,
+                    help="corner template gray std below this cannot prove a lock; the flattest corner chosen "
+                         "on any ep04 shot measures 8.6 (s021), a solid-color block measures 0")
+    ap.add_argument("--min-rows", type=int, default=2,
+                    help="anchor comparisons needed before the route may claim anything; one row has no spread")
     ap.add_argument("--json", help="write every report into this json file")
     args = ap.parse_args()
+    if args.samples < 3:
+        ap.error("--samples must be >= 3, otherwise a shot can be reported locked with nothing measured")
 
     jobs: list[tuple[str, str, float]] = []
     if args.manifest:
@@ -164,6 +210,7 @@ def main() -> int:
         ap.error("give video paths or --manifest")
 
     bad = 0
+    unverified = 0
     reports = []
     for name, video, trim in jobs:
         if not trim:
@@ -181,10 +228,21 @@ def main() -> int:
             print(f"  n{i:<4} matches={c:<4} {r}")
         anchor = None
         moved = []
-        if low:
-            print(f"  上面有帧不可信（匹配点 <{args.low_matches} 或仿射失败，见逐行标注），改用四角模板锚点：")
-            k, conf, arows = anchor_lock(fr, idxs, args.corner)
-            anchor = {"corner": k, "mean_conf": round(conf, 3), "rows": []}
+        unmeasured = []
+        parsed = [(i, parse_row(r), c) for i, r, c in rows if r.startswith("scale=")]
+        use_anchor = prefer_anchor(low, parsed)
+        if len(fr) < len(idxs):
+            print(f"  DECODE SHORTFALL: asked {len(idxs)} frames, got {len(fr)} "
+                  f"({sorted(set(idxs) - set(fr))})")
+        if idxs[0] not in fr:
+            # Without the reference frame there is nothing to measure against, and anchor_lock would KeyError.
+            unmeasured.append(f"参考帧 n{idxs[0]} 未能解码，两条路线都无从比对")
+            print(f"  UNMEASURED: {unmeasured[-1]}")
+        elif use_anchor:
+            print(f"  ORB 数值不可用（可信仿射拟合 {len(parsed)} 帧，<{args.low_matches} 匹配点或拟合失败，"
+                  "见逐行标注），改用四角模板锚点：")
+            k, conf, std, arows = anchor_lock(fr, idxs, args.corner)
+            anchor = {"corner": k, "mean_conf": round(conf, 3), "template_std": round(std, 2), "rows": []}
             for i, r in arows:
                 d = parse_row(r)
                 dx, dy = abs(float(d["dx"])), abs(float(d["dy"]))
@@ -194,11 +252,14 @@ def main() -> int:
                 else:
                     print(f"    n{i:<4} anchor={k} {r}")
                 anchor["rows"].append({"frame": i, "row": r})
-            if moved:
+            why = anchor_claimable(std, len(arows), len(idxs), len(fr), args.anchor_texture, args.min_rows)
+            if why:
+                unmeasured.append("锚点路线测不出机位：" + "；".join(why) + "，本报告不判 locked")
+                print(f"  UNMEASURED: {unmeasured[-1]}")
+            elif moved:
                 print(f"  锚点位移越界 {len(moved)}/{len(arows)} 个采样（限 {args.anchor_shift:.0f}px）。"
                       " 锚点法只看单块背景，判不了切还是推镜，先跑 h3_cutdiff.py。")
         else:
-            parsed = [(i, parse_row(r), c) for i, r, c in rows if r.startswith("scale=")]
             for i, d, c in parsed:
                 s, rot = float(d["scale"]), float(d["rot"].replace("deg", ""))
                 dx, dy = abs(float(d["dx"])), abs(float(d["dy"]))
@@ -219,18 +280,23 @@ def main() -> int:
                 if extreme:
                     note += " 是推镜还是硬切本脚本判不了（两者修法相反），先跑 h3_cutdiff.py 定性。"
                 print(f"  机位未锁定，{len(moved)}/{len(parsed)} 采样越界。{note}")
-        verdict = "not_locked" if moved else ("anchor_locked" if anchor else "locked")
+            if len(fr) < len(idxs):
+                unmeasured.append(f"ORB 路线解码缺帧 {len(idxs) - len(fr)}，采样不足")
+                print(f"  UNMEASURED: {unmeasured[-1]}")
+        verdict = ("unmeasured" if unmeasured and not moved
+                   else "not_locked" if moved else ("anchor_locked" if anchor else "locked"))
         bad += bool(moved)
+        unverified += bool(unmeasured)
         reports.append({"shot": name, "video": video, "frames": total, "used": [idxs[0], end],
-                        "reference": idxs[0], "low_texture": low,
+                        "reference": idxs[0], "low_texture": low, "decoded": len(fr), "sampled": len(idxs),
                         "orb": [{"frame": i, "row": r, "matches": c} for i, r, c in rows],
-                        "anchor": anchor, "moved": moved, "verdict": verdict})
+                        "anchor": anchor, "moved": moved, "unmeasured": unmeasured, "verdict": verdict})
         print(f"  -> {verdict}")
-    print(f"\nshots={len(jobs)} not_locked={bad}")
+    print(f"\nshots={len(jobs)} not_locked={bad} unmeasured={unverified}")
     if args.json:
         Path(args.json).write_text(json.dumps({"fps": args.fps, "shots": reports},
                                               ensure_ascii=False, indent=2), encoding="utf-8")
-    return 1 if bad else 0
+    return 1 if bad or unverified else 0
 
 
 if __name__ == "__main__":
