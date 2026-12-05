@@ -82,6 +82,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 4. **不越轴**：同场 `axis_side` 固定 A 或 B；翻转必须配中性镜或新场。同场运动方向不得无故反转。
 5. **Prompt 锁**：角色锚点逐字复制进 `prompt`，负面必填词逐字进 `negative`；`present` 道具必须有道具锚点。
 6. **三道图检**：G3 关键帧接触表、G4 视频首尾帧边界表、G5 成片切点对账；机检脚本只负责契约与拼图，签字仍由人做。G3 签字时逐镜产出**动态风险卡** `g4_watch`（复合件位置、握持关系、台面/背景陈设、道具颜色），G4 判读先核对风险项——静态合格的复合件常在动态暴露。
+7. **状态类验收项要取证**：验收句里含操作状态（折/锁/转/拉开/盖住/拧…）的镜头，G3 判定行必须给出**落盘裁图路径**，不接受把验收项抄一遍当理由；由 `g3_state_gate.py` 机检。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/check_continuity.py \
@@ -91,6 +92,15 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 ```
 
 退出码 1 = 有 error，不得进入下一阶段；warning 必须逐条处置并写进 `09_logs/agents.md`。
+
+状态取证闸 `g3_state_gate.py` 只读，解析 `03_keyframes/epNN/G3_QC.md` 的「逐镜判定」小节（其他小节一律不认，否则手术表会被当成判定），对含状态条款的验收项检查判定列是否 PASS 开头且证据路径能在 `03_keyframes/epNN` / `04_video/epNN` 下按 basename 解析：
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/g3_state_gate.py \
+  --project <project_root> --episode 4 --json <project_root>/09_logs/g3_state_gate_ep04.json
+```
+
+退出码 1 = 有状态镜缺落盘证据。**闸只认静态操作态**：「拇指起落一次」「笔尖点三下」这类视频期动作首帧里没有可裁证据，不该命中也不命中；「动作由谁执行」和「构图会不会中途改写」只能靠 G3 逐镜裁图看像素，别把本闸当成「状态项都过我了」。
 
 跨集汇总用 `consistency_ledger.py`（只读，产出台账 JSON + Markdown）：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵。ep01 为 legacy 基线，契约错误跳过；ep02 起沿用 `--strict` 规则。
 
@@ -119,6 +129,8 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - 末拍 `end_s` 必须 < `trim_seconds` ≤ `length_frames/24`（默认 124 帧 ≈ 5.167s），关键动作落在裁切尾巴里等于没拍（DD-15）。
 - G4 提交闸：手写 prompt 不得直接提交 H3，G4 批次一律经 `h3_prompt6.py` 编译（ep03 regen8 手写 prompt 重犯 F20 否定枚举的反例）。
 - 不对称标记按可见侧裁剪：人物侧脸朝画右时可见的是他右颊，解剖左颊的疤整句删除，也不写 "missing scar"（F22）。
+- **plan 文本与 canonical 帧同源同验**：写/改 plan 的固定顺序是 ①先算 canonical 的 sha ②原生分辨率看 canonical 本体（不是候选帧、不是缩略瓦片）③句子只描述第 ② 步看到的东西。sha 绑 A 帧、句子写 B 帧时编译器与哈希校验全都绿灯（ep04 s013 实例）；要按候选帧写词，就先晋升再改词。数量词与"无物"断言最容易失真（灯管条数要数、"nothing in the foreground" 得看底角）。
+- 折叠态用厚度表达，不赌折痕：层叠纸口（一摞的切口）可画，折起的棱不可画（ep04 s011/s018 共 7 take × 2 引擎 × 7 策略全灭，F24）；同类验收项直接改判据，折纸语义交给 sfx。
 
 输入 schema、plan 示例与规则见 `references/h3-prompt6-compiler.md`；检查表来源为 ORDER-05 交付的 59 项（`references/h3_prompt6_checklist.json`）。
 
@@ -232,6 +244,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - [ ] 同场 `axis_side` 未无故翻转；运动/视线方向连续
 - [ ] 角色锚点、负面必填词、道具锚点与 `contracts.yaml` 逐字一致
 - [ ] G3 关键帧接触表、G4 首尾帧边界表已签字
+- [ ] `g3_state_gate.py` 退出码 0：状态类验收镜的判定行都带可解析的落盘裁图路径
 - [ ] 连续性台账与上一集成片核对通过（服装/伤势/道具/昼夜/朝向）
 - [ ] 角色三项核对（发色/服装编号/标志物）全部通过
 - [ ] 所有 `video: true` 镜头有对应 mp4，其余镜头为静帧+运镜；低动态 H3 镜头已改静帧+推拉
