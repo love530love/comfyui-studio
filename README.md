@@ -26,7 +26,7 @@
 - CI 假绿的根因：0.5.9 的 `tests/test_h3_camera_lock.py` 把 `import numpy as np` 写在 `try: import cv2` 之外，CI 只装 pyyaml，于是四个 matrix 全部 loader ERROR。现在 cv2 与 numpy 一起进同一个 `try`，每个测试类挂 `@needs_cv`，缺依赖是 skip 而不是 error。这条教训连同「发布链条上本机全绿之后必须再看 `gh run list`」写进 F29。
 - 复核里被**驳回**的三条（都已当场执行核验，不是不同意）：「`h3_seq_crop.py` 没进 ZIP 和安装缓存」——三个 zip 与 `cache/local/comfyui-studio/0.5.10` 里都有；「py311 环境缺 yaml、14 个 import error、Ran 152」——实为 yaml 6.0.2、`Ran 141 … OK (skipped=25)`；「疤注入仍在用 `chen_mo_face_1388x768.png`」——该文件在盘上不存在，全仓只有 DD-14 守卫提到疤。
 
-诚实边界：本机 `.venv`（Python 3.12 + cv2 4.13 + numpy）`Ran 141 … OK`，py311（无 numpy）`Ran 141 … OK (skipped=25)`，即 CI 实际执行 116 个；0.5.9/0.5.10 章节里「124 全绿」「126 passed」是同一环境口径下的说法，已在各自段落改为真实数（0.5.10 的 CI 真值是 `Ran 126 … OK (skipped=23)`）。`unmeasured` 只说明这一路测不出，不代表机位动了——换 `h3_cutdiff.py` 或人工抽帧定性。三条处置里 s013 仍待拍板，`build_timeline.py` 的 `EPISODES` 也还没有 ep04 条目。
+诚实边界：本机 `.venv`（Python 3.12 + cv2 4.13 + numpy）`Ran 141 … OK`，py311（无 numpy）`Ran 141 … OK (skipped=25)`，CI 四个 matrix 是 `Ran 141 … OK (skipped=36)`（run 47541100687，即 CI 只执行 105 个——cv2/numpy/Pillow/ffmpeg 全缺）。0.5.9/0.5.10 章节里「124 全绿」「126 passed」是同一环境口径下的说法，已在各自段落改为真实数（0.5.10 的 CI 真值是 `Ran 126 … OK (skipped=23)`）。`unmeasured` 只说明这一路测不出，不代表机位动了——换 `h3_cutdiff.py` 或人工抽帧定性。三条处置里 s013 仍待拍板，`build_timeline.py` 的 `EPISODES` 也还没有 ep04 条目。
 
 ## 发布闸的假绿修复与季级门槛更正（0.5.10）
 

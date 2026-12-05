@@ -181,4 +181,4 @@
 - 现象：0.5.9 提交后 CI 四个 matrix 全红——`ERROR: test_h3_camera_lock … ModuleNotFoundError: No module named 'numpy'`、`Ran 116 … FAILED (errors=1, skipped=13)`（run 47535369042）；同一天我在本机 `.venv` 得到的是「整包全绿」，README 也就照抄了。
 - 机制：CI 只 `pip install pyyaml`。那版测试把 `import numpy as np` 写在 `try: import cv2 / except ImportError` **之外**，保护只做了一半。缺依赖的测试模块在 unittest 里是 `unittest.loader._FailedTest`（ERROR），不是 skip，于是 0 个断言失败也能拖红全部组合。
 - 修法：需要重依赖的测试模块统一写成 `try: import cv2 / import numpy as np` 同一个 `try`、失败时置 `cv2 = np = None`，再给每个 TestCase 类挂 `@needs_cv`（见 `tests/test_h3_camera_lock.py:7-15`）。发布链条上「本机 `unittest discover` 全绿」之后必须再看 `gh run list --branch main`，**CI 绿了才打 tag**；0.5.11 起已按此执行。
-- 推广：文档里每一句「N 个用例全绿」都要写明解释器与依赖口径。真实差异不小——0.5.11 本机是 `Ran 141 … OK`（3.12 有 cv2/numpy），无 numpy 的解释器是 `Ran 141 … OK (skipped=25)`，即 CI 实际只执行 116 个。同理，「已入库 / 已装好」这类交付断言要按 ZIP、安装缓存、运行版本三处各自核一遍字节，不能只查仓库工作树。
+- 推广：文档里每一句「N 个用例全绿」都要写明解释器与依赖口径。真实差异不小——0.5.11 本机是 `Ran 141 … OK`（3.12 有 cv2/numpy），无 numpy 的 py311 是 `Ran 141 … OK (skipped=25)`，CI（cv2/numpy/Pillow/ffmpeg 全缺）是 `Ran 141 … OK (skipped=36)`，即 CI 只执行 105 个。同理，「已入库 / 已装好」这类交付断言要按 ZIP、安装缓存、运行版本三处各自核一遍字节，不能只查仓库工作树。
