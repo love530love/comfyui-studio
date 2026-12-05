@@ -9,6 +9,8 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F27）。
+
 ## 目录契约
 
 所有产物写在 `<drama_root>/<project>/`，禁止把生成物留在 ComfyUI 的 `output/` 里当交付物。
@@ -144,6 +146,45 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 分级与处置依据 `references/failure-modes.md`（F19 幽灵脸、F20 否定枚举召景、F21 烧录字幕、F22 侧脸标记镜像、F23 细标记漏判）。
 
+## G4 判读顺序（硬切先于相机锁定）
+
+H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**：s013 从正机位双人切进俯拍笔尖插入（n16），s017 从插入切进办公室广角（n51）。硬切同时污染一切逐帧测量——ORB 会报 scale 0.005~1.4、rot 上百度，看着像相机失控，其实是切的指纹。所以逐帧机检的固定顺序是 **cutdiff → ORB/锚点 → 裁图判读**，顺序颠倒会把切镜误读成运镜并写进结论。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_cutdiff.py \
+  --manifest <project_root>/09_logs/videos_manifest_ep04.json --only ep04_s013,ep04_s017 --json <project_root>/09_logs/_cutdiff.json
+```
+
+- 本机基线（768×1344、24fps、124 帧）：正常连续镜使用段最大 ≤8.6，硬切是 87~105 的**孤立**尖峰，阈值 20 分得开；换模型或分辨率要先用已知好/坏镜重校阈值。
+- 尖峰落在使用段 `[start, round(trim·fps)]` 内即退出码 1，交付窗口无效；脚本同时给出 `max_cut_free_trim_s`，那是本条 take 不动 GPU 就能救回来的上限。
+- 判 FAIL 之前必须看完 n(trim·fps) → n123 的**整条尾巴**：s018 take 2 的「抽屉合拢 + 钥匙转过」其实渲出来了，只在 n108/n112，被 3.5s 的 trim 切掉——不看尾巴就会把已达成的动作重渲一遍。
+- 处置方向是**改构图或加大动作幅度**，不是加一句「不许切」：plan 里本来就写着 `no cut`，措辞压不住景别不够（ep04 s013 take 3 单变量提幅度，硬切只从 n16 挪到 n17，见 F26）。
+- 裁图判读只用 `h3_seq_crop.py`（单趟顺序解码），**禁止 `cap.set(CAP_PROP_POS_FRAMES)` 定点 seek**——seek 与顺序解码不同源，会给错位帧甚至假帧。**先 `--grid` 出原生整帧 + 每 96px 数字标签，从图上读框**，再 `--box` 裁；凭缩略图目测坐标会裁到墙面和手肘（ep04 s018 连错两次，两次都足以给出自信的错误结论）。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_seq_crop.py \
+  <project_root>/04_video/ep04/ep04_s018_h3.mp4 <out.png> --grid 115
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_seq_crop.py \
+  <project_root>/04_video/ep04/ep04_s018_h3.mp4 <out.png> --box 80 440 260 680 --zoom 4 96 115
+```
+
+## 交付窗口对齐（五处窗口，一个闸）
+
+同一个 trim 最多写在五个地方，没有任何东西保证它们同步：plan `trim_seconds`（提示词编译器读）、spec `trim_seconds` + `prompt_sha256`（提交渲染用）、videos manifest `trim_seconds`（渲染时被记录的值）、shotlist `duration`（**`build_timeline.py` 唯一读的字段**）、timeline `duration`。零 GPU 的 trim 改动手只落 plan 和 shotlist，改漏 shotlist 就静默剪错窗口——ep04 一次实测到两处漂移（s018 plan 4.8 vs shotlist 3.5、s017 2.0 vs 3.0）。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_window_align.py \
+  --shotlist <project_root>/shotlist/ep04.yaml \
+  --plans <project_root>/01_series/continuity/prompt6_plans \
+  --specs <project_root>/09_logs/prompt6_ep04 \
+  --manifest <project_root>/09_logs/videos_manifest_ep04.json
+```
+
+- 退出码 1 的情形：plan≠spec（spec 没重编译）、shotlist≠plan、timeline≠plan、manifest `prompt_sha256`≠spec（盘上那份 mp4 不是当前 plan 编译出的提示词，逐帧结论一概不迁移）、trim 超出 `length_frames`、DD-15（末拍必须**严格早于** trim）。
+- manifest 的 trim 与 plan 不一致只报 WARN：`generate_videos.py` 用 `shutil.copy2` 交付原始 124 帧，trim 只是记录值，trim-only 改动确实零 GPU。
+- 判 PASS 的窗口必须等于交付窗口：判据覆盖 `[2, round(trim·fps)]` 而 timeline cut 更短，等于用一段没人会看到的像素背书成片。
+- **改 `duration` 有连带后果**：`build_timeline.py` 的 overlays/subtitles 用全局绝对秒，任何一条 `duration` 变动会平移其后所有镜的起点。已有叠层表的集数改完必须重算这些绝对时间。
+
 ## 分镜与制作机检
 
 以下是从 2026-11-25 团队技能包调研里筛出的硬能力，按本机产线改写为强制检查；其余条目多为提示词模板或平台绑定入口，不引入。
@@ -237,6 +278,10 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - [ ] G2 已标 `h3_feasibility`（A/B/C）；B/C 类按对应路线设计，新场景首镜已探路
 - [ ] G4 prompt 全部经 `h3_prompt6.py` 编译（block 0）；G3 动态风险卡 `g4_watch` 已逐项核对
 - [ ] 脸部高度 ≥ 画面 15% 的镜已出**原生分辨率**面部裁剪（F23）；侧脸镜的不对称标记按可见侧核对（F22）
+- [ ] 每镜先跑相邻帧硬切探测再跑 ORB/锚点漂移（F26）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）
+- [ ] `h3_window_align.py` 退出码 0：plan/spec/shotlist/manifest/timeline 五处窗口一致，且判 PASS 的窗口 == 交付窗口（F27）
+- [ ] 定点裁图先 `h3_seq_crop.py --grid` 量框再 `--box` 裁；全程顺序解码，不用 `CAP_PROP_POS_FRAMES` seek
+- [ ] take 之间能列出**变了什么**（prompt_sha / keyframe_sha / 构图），仅换 seed 不签新 take
 - [ ] 每场有九格空间基准与轴线侧；相邻镜的位置、视线、持物手、动作进度可衔接
 - [ ] 视频提示词按 `shot-and-video-craft.md` 的契约写：原台词、说话者口型、OS/VO 不张口、具体声源、起终状态齐全
 - [ ] 同场景连续镜头已按 `chain_from` 做尾帧接力，相邻镜无光影/站位跳变

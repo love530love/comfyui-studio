@@ -15,6 +15,17 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## ep04 复盘落地：判读工具入库与交付窗口闸（0.5.8）
+
+来自 2026-12-05 ep04 G4 的一轮真实返工：同一轮里我先把一条已合格的镜判成 FAIL（判读对象是陈旧像素 + `cap.set(CAP_PROP_POS_FRAMES)` 的错位帧），又把一条 FAIL 的镜写上了盘上根本不存在的耗时数字。三条新东西都是为了让这类错误结构上不可能再发生。
+
+- `scripts/h3_window_align.py`：**五处窗口的对齐闸**。同一个 trim 分散写在 plan `trim_seconds`、spec `trim_seconds`、shotlist `duration`、videos manifest `trim_seconds`、timeline `duration`，而 `build_timeline.py` 只读 shotlist `duration`——零 GPU 的 trim 改动只落 plan，改漏 shotlist 就静默剪错窗口。闸同时比对 spec↔manifest 的 `prompt_sha256`、`length_frames` 上限与 DD-15（末拍严格早于 trim）。FAIL/只 WARN 的分界是盘上事实：交付走 `shutil.copy2`，mp4 永远是原始 124 帧，所以 manifest 的旧 trim 只是记录值（WARN），而提示词哈希不一致意味着那份像素不属于当前 plan（FAIL）。在 ep04 上跑抓到两条真漂移（s018 4.8↔3.5、s017 2.0↔3.0），对齐后 24 镜 `drift=0`。
+- `scripts/h3_seq_crop.py`：**顺序解码取帧** + `--grid`（原生整帧、每 96px 数字标签）+ `--box/--zoom` 裁图。规则是先从网格图量框再裁，禁止定点 seek，也禁止凭缩略图目测坐标——那两次目测分别裁到了墙面挂图和柜体面板加手肘，任何据此得出的 PASS/FAIL 都是自信的错误证据。
+- `references/pipeline-retro.md`（首次入库）：ep01–ep04 的成本账本、五条已被像素证实的结论、产线自身缺陷三条、以及「已验证无效、不要再试」清单。SKILL 相应新增「交付窗口对齐」段并改写「G4 判读顺序」段，验收清单加三条（窗口闸退出码 0、PASS 窗口==交付窗口、裁图先 grid 后 box）。
+- `references/failure-modes.md`：F26 补上「幅度补救的天花板已被实测封住」（单变量提幅度只把硬切从 n16 挪到 n17，约束力在景别不在幅度，故幅度只押一次）；F27 补上反向陷阱（判 PASS 的窗口必须等于交付窗口，已判 PASS 的镜会因为窗口不同而失效）。
+
+诚实边界：`h3_window_align.py` 的 8 个用例与整包 115 个用例全绿，但它只在 ep04 一个剧集上实测过；`anchor_lock()` 仍未提包；timeline 一列在没建 timeline 的集数显示 `-`，即该登记点尚未参与判定。
+
 ## ComfyUI 升级治理技能与门禁脚本（0.5.7）
 
 把本机 2026-12-05 一次真实升级（v0.46.3 → v0.47.3）的复盘固化成第四个技能 `comfyui-upgrade`，让任何接到「升级 ComfyUI」指令的 agent 在改文件之前就拿到红线、判据与回滚路径。动机是这类环境失误几乎不可逆：覆盖型部署的工作树本来就有一千多条 modified，一条 `git checkout` 就能抹掉插件与补丁；上千个 pip 包处于脆弱平衡，一次「顺手升级」就能踩塌依赖链。
