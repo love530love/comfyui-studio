@@ -9,7 +9,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
-接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F27）。
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F27）。
 
 ## 目录契约
 
@@ -159,6 +159,19 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - 尖峰落在使用段 `[start, round(trim·fps)]` 内即退出码 1，交付窗口无效；脚本同时给出 `max_cut_free_trim_s`，那是本条 take 不动 GPU 就能救回来的上限。
 - 判 FAIL 之前必须看完 n(trim·fps) → n123 的**整条尾巴**：s018 take 2 的「抽屉合拢 + 钥匙转过」其实渲出来了，只在 n108/n112，被 3.5s 的 trim 切掉——不看尾巴就会把已达成的动作重渲一遍。
 - 处置方向是**改构图或加大动作幅度**，不是加一句「不许切」：plan 里本来就写着 `no cut`，措辞压不住景别不够（ep04 s013 take 3 单变量提幅度，硬切只从 n16 挪到 n17，见 F26）。
+
+确认没有硬切（或已按 `max_cut_free_trim_s` 收紧窗口）之后，才跑相机锁定：
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_camera_lock.py \
+  --manifest <project_root>/09_logs/videos_manifest_ep04.json --json <project_root>/09_logs/camera_lock_ep04.json
+```
+
+- 两条机制按 ORB 匹配点数自动择一：≥`--low-matches`（60）用 ORB+RANSAC 仿射，低于它改用首帧四角 240px 模板锚点。ep04 s012（白纸）只有 22~28 个匹配点，ORB 给出 rot −100°、scale 2.55 的垃圾值，锚点法报 `dx=+0 dy=+2 conf=0.998` → 正确判 locked。
+- 阈值是量出来的，不是拍的：ep04 十个已判 PASS 的高纹理镜实测 scale 偏差 ≤0.0176、|dx| ≤12.9、|dy| ≤26.9、|rot| ≤0.36；十镜的锚点位移 |dx| ≤4、|dy| ≤23（conf ≥0.98），而真正动了的镜锚点位移从 142px 起——所以锚点用 `--anchor-shift 40`，比 ORB 宽，因为低 conf 角块本身能量到 ~23px。换模型或分辨率要用已知好/坏镜重校。
+- **本脚本不判「推镜还是硬切」**，只报越界帧与幅度。实测反证：切到插入段的 s017 与单调推镜的 s021，最佳角模板块的置信度波动分别是 0.054 和 0.052，分不开；能分开的只有 cutdiff。推镜按 `PASS(注)` 接受（s021），硬切才是要重做的缺陷。
+- trim-only 处置后要用 `--trim` 复跑一遍新窗口：s017 按批准的 2.0s 复跑即 `anchor_locked`、退出码 0，而 manifest 还记着 3.0 时会看见 n51 的切。
+
 - 裁图判读只用 `h3_seq_crop.py`（单趟顺序解码），**禁止 `cap.set(CAP_PROP_POS_FRAMES)` 定点 seek**——seek 与顺序解码不同源，会给错位帧甚至假帧。**先 `--grid` 出原生整帧 + 每 96px 数字标签，从图上读框**，再 `--box` 裁；凭缩略图目测坐标会裁到墙面和手肘（ep04 s018 连错两次，两次都足以给出自信的错误结论）。
 
 ```bash
@@ -278,7 +291,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] G2 已标 `h3_feasibility`（A/B/C）；B/C 类按对应路线设计，新场景首镜已探路
 - [ ] G4 prompt 全部经 `h3_prompt6.py` 编译（block 0）；G3 动态风险卡 `g4_watch` 已逐项核对
 - [ ] 脸部高度 ≥ 画面 15% 的镜已出**原生分辨率**面部裁剪（F23）；侧脸镜的不对称标记按可见侧核对（F22）
-- [ ] 每镜先跑相邻帧硬切探测再跑 ORB/锚点漂移（F26）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）
+- [ ] 每镜先 `h3_cutdiff.py` 探硬切，再 `h3_camera_lock.py` 跑 ORB/锚点漂移；相机锁定失败但 cutdiff 干净 = 推镜，按 `PASS(注)` 接受（F26）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）
 - [ ] `h3_window_align.py` 退出码 0：plan/spec/shotlist/manifest/timeline 五处窗口一致，且判 PASS 的窗口 == 交付窗口（F27）
 - [ ] 定点裁图先 `h3_seq_crop.py --grid` 量框再 `--box` 裁；全程顺序解码，不用 `CAP_PROP_POS_FRAMES` seek
 - [ ] take 之间能列出**变了什么**（prompt_sha / keyframe_sha / 构图），仅换 seed 不签新 take

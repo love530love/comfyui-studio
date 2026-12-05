@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Measure camera lock across a delivered window, with a low-texture fallback.
+
+Two mechanisms, chosen by the match count: ORB + RANSAC affine gives scale / dx / dy / rot against a
+reference frame, which is what a locked-off shot should pin near 1 / 0 / 0 / 0. On low-texture frames
+(blank paper, flat counter tops) ORB returns garbage such as rot -100 degrees with 22 matches, so below
+`--low-matches` the ORB numbers are discarded and the script reports four 240px corner template
+displacements instead — corner blocks are usually static background.
+
+Order matters: this tool says a shot is not locked, it does not say why, and it deliberately does not
+guess. Extreme scale or rotation has two opposite fixes — a real push-in is accepted as PASS(注), a cut
+needs a new take — and the only cheap discriminator is adjacent-frame difference, which is
+h3_cutdiff.py. Corner-template stability is not that discriminator: measured on ep04, the confirmed cut
+s017 (n51, cutdiff 87.8) drifts its best anchor conf by 0.054, the same as the confirmed push-in s021
+(0.052), while s013's cut gives 0.326. Run cutdiff first; this script only prints the ranges to
+interpret.
+
+Defaults come from the accepted ep04 batch (s001/s003/s008/s010/s011/s012/s018/s020/s022/s024, all PASS).
+ORB route, high texture: scale deviation <=0.0176, |dx| <=12.9, |dy| <=26.9, |rot| <=0.36; the limits add
+margin. Vertical wander is much larger than horizontal because H3 lets a locked frame creep downward.
+Anchor route, low texture (s012 is the accepted example): the ten accepted shots stay within |dx| <=4 and
+|dy| <=23 at corner confidence >=0.98, while every genuine mover in the episode starts at 142px, so
+`--anchor-shift 40` splits the two clusters with margin on both sides. A corner at confidence ~0.9 can
+itself wander ~23px, which is why this route is looser than the ORB fit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+
+def frames(video: str, want: list[int]) -> dict[int, np.ndarray]:
+    cap = cv2.VideoCapture(video)
+    if not cap.isOpened():
+        raise SystemExit(f"cannot open {video}")
+    want_set, got, n = set(want), {}, 0
+    while True:
+        ok, f = cap.read()
+        if not ok:
+            break
+        if n in want_set:
+            got[n] = f
+            if len(got) == len(want_set):
+                break
+        n += 1
+    cap.release()
+    return got
+
+
+def orb_drift(fr: dict, idxs: list[int], top: int, min_matches: int) -> list[tuple[int, str, int]]:
+    ref = fr.get(idxs[0])
+    if ref is None:
+        return []
+    orb = cv2.ORB_create(3000)
+    g0 = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
+    k0, d0 = orb.detectAndCompute(g0, None)
+    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+    rows: list[tuple[int, str, int]] = []
+    for i in idxs[1:]:
+        f = fr.get(i)
+        if f is None:
+            continue
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        k, d = orb.detectAndCompute(g, None)
+        if d is None:
+            rows.append((i, "no_descriptors", 0))
+            continue
+        m = sorted(bf.match(d0, d), key=lambda x: x.distance)[:top]
+        if len(m) < min_matches:
+            rows.append((i, "insufficient_matches", len(m)))
+            continue
+        p0 = np.float32([k0[a.queryIdx].pt for a in m]).reshape(-1, 1, 2)
+        p1 = np.float32([k[b.trainIdx].pt for b in m]).reshape(-1, 1, 2)
+        M, _ = cv2.estimateAffinePartial2D(p0, p1, method=cv2.RANSAC, ransacReprojThreshold=3.0)
+        if M is None:
+            rows.append((i, "ransac_failed", len(m)))
+            continue
+        s = float(np.hypot(M[0, 0], M[0, 1]))
+        rot = float(np.degrees(np.arctan2(M[1, 0], M[0, 0])))
+        rows.append((i, f"scale={s:.4f} dx={M[0, 2]:+.2f} dy={M[1, 2]:+.2f} rot={rot:+.2f}deg", len(m)))
+    return rows
+
+
+def parse_row(row: str) -> dict:
+    return {kv.split("=")[0]: kv.split("=")[1] for kv in row.split()}
+
+
+def low_texture(rows: list[tuple[int, str, int]], threshold: int) -> bool:
+    """Any frame that failed to produce an affine fit, or whose best fit used too few matches, makes the
+    ORB numbers meaningless. Trusting them reported the accepted, blank-paper s012 as not locked."""
+    counts = [c for _, r, c in rows if r.startswith("scale=")]
+    return not rows or any(not r.startswith("scale=") for _, r, _ in rows) or min(counts, default=0) < threshold
+
+
+def ranges(parsed: list[tuple[int, dict, int]]) -> str:
+    """Factual spread only. Naming a shape here would be a guess: see the docstring on cut vs zoom."""
+    scale = [float(d["scale"]) for _, d, _ in parsed]
+    rot = [abs(float(d["rot"].replace("deg", ""))) for _, d, _ in parsed]
+    dx = [abs(float(d["dx"])) for _, d, _ in parsed]
+    dy = [abs(float(d["dy"])) for _, d, _ in parsed]
+    return (f"scale {min(scale):.3f}-{max(scale):.3f}, |rot| up to {max(rot):.2f}deg, "
+            f"|dx| up to {max(dx):.0f}, |dy| up to {max(dy):.0f}")
+
+
+def anchor_lock(fr: dict, idxs: list[int], corner: int) -> tuple[str, float, list[tuple[int, str]]]:
+    """Four corner templates from the reference frame, matched into every later sampled frame."""
+    ref = fr[idxs[0]]
+    h, w = ref.shape[:2]
+    s = min(corner, w // 2, h // 2)
+    g0 = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
+    boxes = {"tl": (0, 0), "tr": (w - s, 0), "bl": (0, h - s), "br": (w - s, h - s)}
+    cands = {k: (g0[y:y + s, x:x + s], (x, y)) for k, (x, y) in boxes.items()}
+    maps = {i: {k: cv2.matchTemplate(cv2.cvtColor(fr[i], cv2.COLOR_BGR2GRAY), t, cv2.TM_CCOEFF_NORMED)
+                for k, (t, _) in cands.items()} for i in idxs if i in fr}
+    scores = {k: float(np.mean([maps[i][k].max() for i in idxs if i in maps])) for k in cands}
+    best = max(scores, key=lambda k: scores[k])
+    x0, y0 = cands[best][1]
+    rows = []
+    for i in idxs[1:]:
+        if i not in maps:
+            continue
+        _, mx, _, loc = cv2.minMaxLoc(maps[i][best])
+        rows.append((i, f"dx={loc[0] - x0:+d} dy={loc[1] - y0:+d} conf={mx:.3f}"))
+    return best, scores[best], rows
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("video", nargs="*", help="mp4 files; with --manifest, the shots named by --only instead")
+    ap.add_argument("--manifest", help="videos manifest json keyed by shot id, each holding video/fps/trim_seconds")
+    ap.add_argument("--only", default="", help="comma separated shot ids to take from the manifest")
+    ap.add_argument("--fps", type=float, default=24.0)
+    ap.add_argument("--trim", type=float, default=0.0, help="delivered window in seconds; default per manifest entry")
+    ap.add_argument("--start", type=int, default=2, help="reference frame index")
+    ap.add_argument("--samples", type=int, default=9)
+    ap.add_argument("--corner", type=int, default=240, help="anchor template edge in native pixels")
+    ap.add_argument("--top", type=int, default=400, help="best ORB matches fed to RANSAC")
+    ap.add_argument("--min-matches", type=int, default=12)
+    ap.add_argument("--low-matches", type=int, default=60,
+                    help="below this ORB match count the frame is low texture and only the anchor route counts")
+    ap.add_argument("--max-scale-dev", type=float, default=0.05)
+    ap.add_argument("--max-rot-dev", type=float, default=1.0)
+    ap.add_argument("--max-shift-x", type=float, default=20.0)
+    ap.add_argument("--max-shift-y", type=float, default=30.0)
+    ap.add_argument("--anchor-shift", type=float, default=40.0,
+                    help="displacement limit for the low-texture corner route, which is noisier than an ORB fit")
+    ap.add_argument("--json", help="write every report into this json file")
+    args = ap.parse_args()
+
+    jobs: list[tuple[str, str, float]] = []
+    if args.manifest:
+        man = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        for sid in ([s.strip() for s in args.only.split(",") if s.strip()] or sorted(man)):
+            jobs.append((sid, man[sid]["video"], args.trim or float(man[sid]["trim_seconds"])))
+    for path in args.video:
+        jobs.append((Path(path).stem, path, args.trim or 0.0))
+    if not jobs:
+        ap.error("give video paths or --manifest")
+
+    bad = 0
+    reports = []
+    for name, video, trim in jobs:
+        if not trim:
+            raise SystemExit(f"{name}: no trim window given; pass --trim or use --manifest")
+        cap = cv2.VideoCapture(video)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        cap.release()
+        end = min(int(round(trim * args.fps)), total - 1)
+        idxs = sorted({int(round(v)) for v in np.linspace(args.start, end, args.samples)})
+        fr = frames(video, idxs)
+        rows = orb_drift(fr, idxs, args.top, args.min_matches)
+        low = low_texture(rows, args.low_matches)
+        print(f"{name} frames={total} ref=n{idxs[0]} used=[{idxs[0]},{end}] samples={len(idxs)}")
+        for i, r, c in rows:
+            print(f"  n{i:<4} matches={c:<4} {r}")
+        anchor = None
+        moved = []
+        if low:
+            print(f"  上面有帧不可信（匹配点 <{args.low_matches} 或仿射失败，见逐行标注），改用四角模板锚点：")
+            k, conf, arows = anchor_lock(fr, idxs, args.corner)
+            anchor = {"corner": k, "mean_conf": round(conf, 3), "rows": []}
+            for i, r in arows:
+                d = parse_row(r)
+                dx, dy = abs(float(d["dx"])), abs(float(d["dy"]))
+                if dx > args.anchor_shift or dy > args.anchor_shift:
+                    moved.append({"frame": i, "over": [f"anchor_shift {dx:.0f},{dy:.0f}"], "matches": 0})
+                    print(f"    n{i:<4} anchor={k} {r}  NOT LOCKED")
+                else:
+                    print(f"    n{i:<4} anchor={k} {r}")
+                anchor["rows"].append({"frame": i, "row": r})
+            if moved:
+                print(f"  锚点位移越界 {len(moved)}/{len(arows)} 个采样（限 {args.anchor_shift:.0f}px）。"
+                      " 锚点法只看单块背景，判不了切还是推镜，先跑 h3_cutdiff.py。")
+        else:
+            parsed = [(i, parse_row(r), c) for i, r, c in rows if r.startswith("scale=")]
+            for i, d, c in parsed:
+                s, rot = float(d["scale"]), float(d["rot"].replace("deg", ""))
+                dx, dy = abs(float(d["dx"])), abs(float(d["dy"]))
+                why = []
+                if abs(s - 1.0) > args.max_scale_dev:
+                    why.append(f"scale_dev {abs(s - 1.0):.3f}")
+                if abs(rot) > args.max_rot_dev:
+                    why.append(f"rot {rot:+.2f}deg")
+                if dx > args.max_shift_x or dy > args.max_shift_y:
+                    why.append(f"shift {dx:.0f},{dy:.0f}")
+                if why:
+                    moved.append({"frame": i, "over": why, "matches": c})
+            if moved:
+                for m in moved:
+                    print(f"  NOT LOCKED n{m['frame']}: " + ", ".join(m["over"]))
+                extreme = any(o.startswith(("scale_dev", "rot")) for m in moved for o in m["over"])
+                note = f" 幅度={ranges(parsed)}。"
+                if extreme:
+                    note += " 是推镜还是硬切本脚本判不了（两者修法相反），先跑 h3_cutdiff.py 定性。"
+                print(f"  机位未锁定，{len(moved)}/{len(parsed)} 采样越界。{note}")
+        verdict = "not_locked" if moved else ("anchor_locked" if anchor else "locked")
+        bad += bool(moved)
+        reports.append({"shot": name, "video": video, "frames": total, "used": [idxs[0], end],
+                        "reference": idxs[0], "low_texture": low,
+                        "orb": [{"frame": i, "row": r, "matches": c} for i, r, c in rows],
+                        "anchor": anchor, "moved": moved, "verdict": verdict})
+        print(f"  -> {verdict}")
+    print(f"\nshots={len(jobs)} not_locked={bad}")
+    if args.json:
+        Path(args.json).write_text(json.dumps({"fps": args.fps, "shots": reports},
+                                              ensure_ascii=False, indent=2), encoding="utf-8")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

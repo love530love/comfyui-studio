@@ -21,8 +21,11 @@ GPU 时间（manifest `wall_seconds` 求和，只记每镜最后一次渲染）�
 | ep03 | 62.7 |
 | ep04 take 1 | 82.6 |
 | ep04 take 2 | 85.8 |
+| ep04 take 3/4 增量 | 18.6 |
 
-- 单镜 H3（124 帧 768×1344，4 步）热镜 230–390s，**冷镜（重启后首镜）849.5s**（`09_logs/take2_204649.log` s011）。差 3 倍，所以「一次加载连跑多镜」是硬约束，不是优化项。
+前四行 12-05 用 `videos_manifest*.json` 的 `wall_seconds` 求和逐条复算过，值不变（77.7 / 62.7 / 82.6 / 85.8）。take 3/4 增量只含两条重渲：s018 take 4 冷镜 **872.7s / 24105MiB** + s013 take 3 **242.5s / 24131MiB** = 18.6 分钟。注意 `videos_manifest_ep04.json` 直接求和是 96.5 分钟——它是「每镜最后一次渲染」的混合批次，不能与 take 1/take 2 并列当批次成本读。
+
+- 单镜 H3（124 帧 768×1344，4 步）热镜 230–390s，**冷镜（重启后首镜）849.5s**（`09_logs/take2_204649.log` s011）、872.7s（12-05 22:17 s018 take 4）。差 3～4 倍，所以「一次加载连跑多镜」是硬约束，不是优化项。
 - 返工量级：ep04 的 G3 返工清单有 **27 件产物**（首轮全批才 24 张），ep02 单集 ≈56 takes、单镜最多 8 次（`SKILL.md` Take 预算帽段）。**GPU 不是瓶颈，判读与归因才是**：ep04 两个全批 168 分钟里，有整整一批（82.6 min）是「首帧就没有前提」的镜在空转。
 
 ## 2. 五条真结论
@@ -69,7 +72,13 @@ s013 在 n16、s017 在 n51 从正机位硬切成俯拍 macro，而 plan 的 cam
 
 硬切探测 `_cutdiff_ep04.py`、面部定点裁图 `_crop_at.py`、锚点法 `anchor_lock()` 都只在 `order37/09_logs/` 里，换个剧集就得重写。行动项：把 cutdiff 提为 `scripts/h3_cutdiff.py`（参数化 fps/trim/阈值），并在 SKILL 的机检清单里写明「cutdiff 先于 ORB」。
 
-> **12-05 已落地**：`scripts/h3_cutdiff.py` 进包（`--manifest/--only` 走剧集清单、`--fps/--trim/--start/--threshold` 参数化、尖峰落在使用段内退出码 1、并回报 `max_cut_free_trim_s` 即不动 GPU 可用的最长无切窗口），SKILL 新增「G4 判读顺序（硬切先于相机锁定）」段。回归验证是对着已知答案跑的，不是只跑通：s013 take 2 复现 n16=105.4 与 0.625s、s017 take 2 复现 n51=87.8 与 2.083s（正是批准的 trim 2.0s 回收依据）、s012 干净且退出码 0。`anchor_lock()` 仍未提包，留作后续。`_crop_at.py` **不晋升**：它用 `cap.set(CAP_PROP_POS_FRAMES)` 定点 seek，正是 ep04 s018 take 4 误判的直接原因之一；替代品是 `scripts/h3_seq_crop.py`（单趟顺序解码 + `--grid` 原生坐标网格量框 + `--box/--zoom` 裁图），SKILL 的 G4 判读段落已写死「先 --grid 再 --box」。
+> **12-05 已落地**：`scripts/h3_cutdiff.py` 进包（`--manifest/--only` 走剧集清单、`--fps/--trim/--start/--threshold` 参数化、尖峰落在使用段内退出码 1、并回报 `max_cut_free_trim_s` 即不动 GPU 可用的最长无切窗口），SKILL 新增「G4 判读顺序（硬切先于相机锁定）」段。回归验证是对着已知答案跑的，不是只跑通：s013 take 2 复现 n16=105.4 与 0.625s、s017 take 2 复现 n51=87.8 与 2.083s（正是批准的 trim 2.0s 回收依据）、s012 干净且退出码 0。
+>
+> `anchor_lock()` 同日提为 `scripts/h3_camera_lock.py`，它把「判读结论」变成机器可复算的那一步：阈值全部来自实测（十个已判 PASS 的高纹理镜 scale 偏差 ≤0.0176、|dx| ≤12.9、|dy| ≤26.9、|rot| ≤0.36；十镜锚点位移 |dx| ≤4、|dy| ≤23，而真正动了的镜从 142px 起，所以锚点用 40px 这条更宽的线）。回归对齐已知答案：整批 13 镜只有 s013/s017/s021 报 not_locked，s012 走锚点判 locked（按 ORB 原值会误判成越界），s017 用批准的 `--trim 2.0` 复跑即退出码 0。
+>
+> 这一轮顺手否掉了一个我自己想当然的判别器：原打算让脚本用「角块置信度是否崩塌」区分推镜与硬切，实测切镜 s017 波动 0.054、单调推镜 s021 波动 0.052——**分不开**，只有 cutdiff 能分。所以脚本只报越界和幅度，把定性交给 cutdiff；如果当时没测就把「erratic / monotone」写进输出，等于给每条 not_locked 结论安了一个假的成因。
+>
+> `_crop_at.py` **不晋升**：它用 `cap.set(CAP_PROP_POS_FRAMES)` 定点 seek，正是 ep04 s018 take 4 误判的直接原因之一；替代品是 `scripts/h3_seq_crop.py`（单趟顺序解码 + `--grid` 原生坐标网格量框 + `--box/--zoom` 裁图），SKILL 的 G4 判读段落已写死「先 --grid 再 --box」。
 
 ### 3.2 交付窗口三处登记，没有对齐闸
 
@@ -89,7 +98,7 @@ plan `trim_seconds`（渲染期声明，进 DD-15）、shotlist `duration`（分
 
 - **G2 前**：每镜标 `h3_feasibility`（A 直渲 / B 设计即走确定性 / C 文字走后期叠层）；写「动作在首帧里读得清吗」一栏——读不清就改构图或拆镜，别指望 `no cut`。
 - **G3**：签字前原生分辨率看 canonical；状态类验收项必须落盘裁图并跑 `g3_state_gate.py`；换帧同批更新 sha / 判定行 / 接触表 / plan 文本四样。
-- **G4**：起跑前算性质变化（prompt_sha、keyframe_sha）；跑完先 `cutdiff` 再 ORB 再锚点；判 FAIL 前看完 n(trim·fps)→n123；批次连跑避免中途重启（冷镜 3 倍代价）。
+- **G4**：起跑前算性质变化（prompt_sha、keyframe_sha）；跑完先 `h3_cutdiff.py` 再 `h3_camera_lock.py`（后者内部 ORB→锚点自动择一）；判 FAIL 前看完 n(trim·fps)→n123；批次连跑避免中途重启（冷镜 3 倍代价）。
 - **G5**：尾窗只改 timeline `duration`；改 plan `trim_seconds`/`beats` 是元数据修订，必须与 prompt_sha 记录分开归档（`prompt6_ep04_take2/`、`videos_manifest_ep04.take2.json` 是本轮的做法）。**改了 plan 的 trim 就必须同批改 shotlist 的 `duration`**，开剪前跑 `h3_window_align.py` 到退出码 0；有 overlays/subtitles 表的集数还要重算那些全局绝对秒。
 - **G6**：编号/署名到位前不排产新一批 G4；只重出 0–3s 片头段与元数据，不重编全片。
 

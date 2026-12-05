@@ -1,0 +1,95 @@
+"""Camera-lock routing: the thresholds and the low-texture switch are calibrated on ep04, so the
+regression that matters is that s012-style blank frames go to the corner route and known movers fail."""
+import importlib.util
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+try:
+    import cv2
+except ImportError:  # the script itself needs cv2; without it nothing here can run
+    cv2 = None
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "skills" / "short-drama-pipeline" / "scripts" / "h3_camera_lock.py"
+spec = importlib.util.spec_from_file_location("h3_camera_lock_mod", SCRIPT)
+lock = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lock)
+
+
+def textured(seed=7, size=320):
+    rng = np.random.default_rng(seed)
+    img = rng.integers(0, 255, (size, size, 3), dtype=np.uint8)
+    return cv2.GaussianBlur(img, (5, 5), 0)
+
+
+@unittest.skipIf(cv2 is None, "cv2 not installed")
+class ParseTests(unittest.TestCase):
+    def test_parse_row_reads_the_affine_fields(self):
+        d = lock.parse_row("scale=0.9991 dx=+0.45 dy=+7.59 rot=+0.01deg")
+        self.assertEqual((d["scale"], d["dx"], d["dy"], d["rot"]), ("0.9991", "+0.45", "+7.59", "+0.01deg"))
+
+    def test_ranges_quote_spread_without_naming_a_shape(self):
+        parsed = [(11, lock.parse_row("scale=1.0284 dx=-16.34 dy=-3.83 rot=+0.17deg"), 400),
+                  (82, lock.parse_row("scale=1.9800 dx=-578.90 dy=-389.31 rot=-3.73deg"), 400)]
+        out = lock.ranges(parsed)
+        self.assertIn("scale 1.028-1.980", out)
+        self.assertIn("|dx| up to 579", out)
+        for shape_word in ("zoom", "cut", "monotone", "erratic"):
+            self.assertNotIn(shape_word, out)
+
+
+class RoutingTests(unittest.TestCase):
+    def test_rows_without_an_affine_fit_route_to_the_anchor(self):
+        self.assertTrue(lock.low_texture([], 60))
+        self.assertTrue(lock.low_texture([(20, "insufficient_matches", 9)], 60))
+        self.assertTrue(lock.low_texture([(20, "no_descriptors", 0)], 60))
+        self.assertTrue(lock.low_texture([(20, "ransac_failed", 300)], 60))
+
+    def test_few_matches_is_low_texture_even_when_every_frame_fit(self):
+        rows = [(i, "scale=2.5 dx=-1086 dy=-1150 rot=-0.7deg", c)
+                for i, c in ((11, 22), (20, 23), (28, 24), (37, 28), (46, 26))]
+        self.assertTrue(lock.low_texture(rows, 60))
+
+    def test_dense_matches_stay_on_the_orb_route(self):
+        rows = [(i, "scale=0.999 dx=+1 dy=+2 rot=+0.0deg", 400) for i in (16, 30, 44, 58)]
+        self.assertFalse(lock.low_texture(rows, 60))
+
+
+@unittest.skipIf(cv2 is None, "cv2 not installed")
+class GeometryTests(unittest.TestCase):
+    def test_orb_recovers_a_known_translation(self):
+        base = textured()
+        shifted = np.roll(np.roll(base, 24, axis=1), 9, axis=0)
+        fr = {2: base, 40: shifted}
+        rows = lock.orb_drift(fr, [2, 40], 400, 12)
+        self.assertEqual(len(rows), 1)
+        d = lock.parse_row(rows[0][1])
+        self.assertAlmostEqual(float(d["dx"]), 24, delta=2.0)
+        self.assertAlmostEqual(float(d["dy"]), 9, delta=2.0)
+        self.assertAlmostEqual(float(d["scale"]), 1.0, delta=0.02)
+
+    def test_blank_frames_give_orb_nothing_to_fit(self):
+        flat = np.full((200, 200, 3), 128, np.uint8)
+        rows = lock.orb_drift({2: flat, 40: flat.copy()}, [2, 40], 400, 12)
+        self.assertTrue(all(not r.startswith("scale=") for _, r, _ in rows))
+
+    def test_anchor_measures_corner_displacement(self):
+        base = textured()
+        shifted = np.roll(base, 37, axis=1)
+        k, conf, rows = lock.anchor_lock({2: base, 40: shifted}, [2, 40], 96)
+        self.assertGreater(conf, 0.9)
+        d = lock.parse_row(rows[0][1])
+        self.assertEqual(abs(int(d["dx"])), 37)
+
+    def test_anchor_on_identical_frames_reports_no_motion(self):
+        base = textured()
+        _, _, rows = lock.anchor_lock({2: base, 40: base.copy()}, [2, 40], 96)
+        for _, r in rows:
+            d = lock.parse_row(r)
+            self.assertEqual((int(d["dx"]), int(d["dy"])), (0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
