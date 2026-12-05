@@ -1,6 +1,6 @@
 # ComfyUI Studio
 
-把本地 ComfyUI 的生图、生视频与漫剧制作流水线固化成一套 Qoder 插件：两个 MCP 启动器 + 三个技能。
+把本地 ComfyUI 的生图、生视频、漫剧制作流水线与安全升级流程固化成一套 Qoder 插件：两个 MCP 启动器 + 四个技能。
 
 仓库不包含任何机器专属路径、账号或密钥。插件安装后运行一次 `scripts/setup.py`，把本机 ComfyUI 位置写入 `~/.comfyui-studio/config.json`，启动器读取该文件后再拉起服务。
 
@@ -12,7 +12,19 @@
 | MCP `comfyui-studio-pycharm` | 把 stdio MCP 转发到 PyCharm 内置 Web 服务的 SSE 接口，用 IDE 终端与项目绑定运行 ComfyUI |
 | 技能 `comfyui-image` | Z-Image Turbo 文生图、角色一致性、关键帧批量生成 |
 | 技能 `comfyui-video` | Wan2.1 文生视频、图生视频、动作迁移，非阻塞任务与 `gifs` 输出处理 |
+| 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
+
+## ComfyUI 升级治理技能与门禁脚本（0.5.7）
+
+把本机 2026-12-05 一次真实升级（v0.46.3 → v0.47.3）的复盘固化成第四个技能 `comfyui-upgrade`，让任何接到「升级 ComfyUI」指令的 agent 在改文件之前就拿到红线、判据与回滚路径。动机是这类环境失误几乎不可逆：覆盖型部署的工作树本来就有一千多条 modified，一条 `git checkout` 就能抹掉插件与补丁；上千个 pip 包处于脆弱平衡，一次「顺手升级」就能踩塌依赖链。
+
+- `skills/comfyui-upgrade/scripts/overlay_core.py`：上游 Source zip 覆盖器。保护清单（插件、venv、用户数据、资产、治理补丁、依赖快照、备份后缀）+ `--dry-run` + 写完回读 `[VERSION]` + `custom_nodes` 条目数前后比对，不一致 exit 1。根目录默认取 `~/.comfyui-studio/config.json` 的 `comfyui_dir`。实测一次覆盖 1333 个文件，跳过 4 个保护项。
+- `skills/comfyui-upgrade/scripts/upgrade_gates.py`：**只读**验收门禁。G1 版本真值（`comfyui_version.py` 与 `/system_stats` 的 `system.comfyui_version`）、G2 后端解锁标记、G3 启动参数回显、G4 `IMPORT FAILED` 计数、G5 硬错误（新 Traceback 即 FAIL，仅 ERROR 时降级为 WARN 并给出样本行）、G6 归一化日志 diff（压平 ANSI/时间戳/UUID/指针/数字）、D5 两次 `pip freeze` 快照 diff（动到 `torch*/numpy/av/nvidia-*/triton` 需 `--allow-change <包>` 显式记账，任何移除即 FAIL）、既有 Traceback 的归类（`--classify "<needle>=<reason>"`，理由进报告，未归类的 Traceback 仍 FAIL）、补丁状态（`import mediapipe_patch` 恰好一次、动态显存阈值已降、`AGENTS.md` 本机指针已补回）。退出码 0 / 20 / 30，可同时落 JSON 报告。脚本已在本机 v0.47.3 上实跑：8 PASS / 0 FAIL / 3 WARN。门禁编号沿用本机 `UPGRADE_RULES.md`：依赖审计在第 5 节所以叫 D5，不占用 G7。
+- `references/iron-rules.md`：部署形态七问、覆盖不删除的后遗症、依赖共存与归因、插件管理器启动期 pip 自修复（会撞 `cv2.pyd` 文件锁并把 cv2 换成 headless）、归一化 diff 脚本、tag-only 发布的取物方式。
+- `references/retrospective-v0.47.3.md`：那次升级的异常归类，**包括我自己造成的事故**（`taskkill /T` 连坐插件子进程树、留下孤儿占端口、升级前没落 `pip freeze` 快照、跨工具路径写法混用导致误判"文件不存在"）。
+
+诚实边界：脚本不跑工作流、不查计划任务，所以 **G7 的「最小工作流真出图」与 G8 的「看门狗恢复 Ready」仍是人工项**，SKILL.md 与门禁输出里都写明 SKIP/未验证，不做隐性承诺。机器专属数值（端口、盘符、插件计数）留在该机器的 `UPGRADE_RULES.md`，本仓库只放可迁移的规则与判据。
 
 ## 交付 QC、合规与现场交接（0.4.6）
 

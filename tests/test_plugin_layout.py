@@ -53,7 +53,7 @@ class SkillTests(unittest.TestCase):
 
     def test_skills_exist(self):
         names = {p.name for p in self.skill_dirs()}
-        self.assertEqual(names, {"comfyui-image", "comfyui-video", "short-drama-pipeline"})
+        self.assertEqual(names, {"comfyui-image", "comfyui-upgrade", "comfyui-video", "short-drama-pipeline"})
 
     def test_frontmatter(self):
         for skill in self.skill_dirs():
