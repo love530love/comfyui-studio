@@ -94,6 +94,17 @@ plan `trim_seconds`（渲染期声明，进 DD-15）、shotlist `duration`（分
 
 17 集剧本、16 集 G3、4 集 G4、2 集 G5、0 集可发布。卡点是外部条件（节目编号待平台下发、署名/编号要重出 0–3s 片头、漫剧首次整剧 ≥20 min），但产线把 ep03–ep17 排成同一批次扩量，等于把返工风险乘 15。行动项：**先把一集推到「编号一到位就能上传」**（含交付 QC、合规叠层、封面、登记四件套全绿），再按批开 G4。
 
+> **12-05 复核：这条行动项的目标写错了，因果要反过来。**
+>
+> - **「一集就能上传」不成立。**`08_publish/platform_upload_requirements.md` 表单字段 11（2026-11-30 实测）写的是「整剧总时长 ≥20 分钟，**首次上传剧集总时长 ≥20 分钟**」；单集 76–80 s，可上传的最小单位是整季 ≥16 集。门槛是季级的，不存在"先把一集打通就能发"这条路。
+> - **四件套其实已经全绿**（ep01/ep02）：交付 QC `09_logs/ep01_v4_platform_qc.json` = 11 PASS / 2 WARN / **0 FAIL**、ep02 = 12/1/0；合规叠层母版 `07_exports/ep01_v4_ai.mp4`（76.000s、`comment/AIGC/AIGC_Provider/AIGC_ContentID` 齐，复测记录 `09_logs/_compliance/ep01_v4_ai.json`）；封面候选与 `publish_registry.md` 登记行都在。用 `compliance_overlay.py --require-real-ids --dry-run` 复测，ep01/ep02 各剩 4 条 FAIL，**全部是外部量**：真节目编号、署名行、`AIGC_Provider`、`AIGC_ContentID`。
+> - 所以 ep03–ep17 的 G4 不是"可以绕开的扩量"，而是**门槛要求的必经量**，省不掉。真正降风险的两件事：(a) 先把会触发**全季重出**的外部量问清楚（编号下发时点、备案口径、AIGC 编码规则），再开批——这属于用户/运营，不属于产线；(b) 把单集返工成本压下来，这才是本轮三件机检（cutdiff / camera_lock / window_align）在做的事。原文把 (b) 的必要性说成"先打通一集"，是把季级门槛误读成了集级。
+> - **三条真未合的工程缺口**（有数字，前两条零 GPU 可修，等拍板）：
+>   1. 画幅：厂内母版 `1080×1920`（`compliance-cn.md` §「厂内母版」，且注明不得对外称平台规格）对成片实测 `768×1344` = 0.5714，目标 0.5625 偏 **1.58%**，超出 `delivery_qc.py --profile platform_9x16` 的 ±1.0%，两集同一条 WARN。`delivery_master.py` 明确「Copies the video stream untouched」，没有任何脚本会替我们改画幅。可选：左右各裁 6px → 756×1344 再 scale 1080×1920（严格 9:16，损失 1.6% 宽度），或改厂内母版口径承认 768×1344。
+>   2. 尾黑：ep01 `black_frames` 实测 `trailing_s 2.96` > 厂内上限 2.0（ep02 为 0.0 PASS）。G5 侧改尾窗即可，不需要重渲。
+>   3. 封面：红果 7:10（建议 1050×1500）/ 抖音 2:3（建议 1080×1620）现有素材是 4:7，`compliance_overlay.py` 的 `cover_filter()` 只叠 drawtext、**不改画幅**，所以这不是缺参数，是要重新构图（裁切会吃掉两侧信息，扩图要模型出图）——属制作决策，需拍板。
+> - **顺手修掉一个假绿**：旧版 `--require-real-ids` 与 `--dry-run` 同时给时，`main()` 在打印完命令就直接 `return 0`，占位检查从不执行（`compliance_overlay.py` 原 377 行）——"彩排通过"其实是"彩排没跑"。0.5.10 起 dry-run 也执行同一道闸并返回退出码 20，并补了「缺署名行」这条（旧版 `credit=None` 静默通过，而署名是法定义务、`publish_registry.md` 已登记为阻塞项）。dry-run 也不再顺手创建输出目录。
+
 ## 4. 下批次固定动作（按阶段，可直接抄成 checklist）
 
 - **G2 前**：每镜标 `h3_feasibility`（A 直渲 / B 设计即走确定性 / C 文字走后期叠层）；写「动作在首帧里读得清吗」一栏——读不清就改构图或拆镜，别指望 `no cut`。

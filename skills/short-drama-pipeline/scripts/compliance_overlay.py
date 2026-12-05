@@ -169,6 +169,8 @@ def placeholder_problems(code: str | None, credit: str | None,
     problems = []
     if not code:
         problems.append("code missing: 发布构建必须提供节目编号")
+    if not credit:
+        problems.append("credit missing: 发布构建必须提供署名行（首集片头 / 末集片尾）")
     for label, value in (("code", code), ("credit", credit),
                          ("AIGC_Provider", provider_code), ("AIGC_ContentID", content_id)):
         if value and ("PLACEHOLDER" in value.upper() or "待" in value or "〔" in value):
@@ -180,7 +182,8 @@ def build_video(args, font: str, dry_run: bool) -> dict:
     ffmpeg = find_ffmpeg("ffmpeg")
     source = args.input.resolve()
     target = args.output.resolve()
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        target.parent.mkdir(parents=True, exist_ok=True)
     before = probe(source)
     vs = video_stream(before)
     width, height = int(vs["width"]), int(vs["height"])
@@ -235,7 +238,8 @@ def build_metadata_only(args, dry_run: bool) -> dict:
     ffmpeg = find_ffmpeg("ffmpeg")
     source = args.input.resolve()
     target = args.output.resolve()
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        target.parent.mkdir(parents=True, exist_ok=True)
     before = probe(source)
     tags = {
         "comment": f"{REG_TEXT}（AI生成合成）",
@@ -263,7 +267,8 @@ def build_cover(args, font: str, dry_run: bool) -> None:
     ffmpeg = find_ffmpeg("ffmpeg")
     source = args.cover.resolve()
     target = args.cover_output.resolve()
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        target.parent.mkdir(parents=True, exist_ok=True)
     width, _ = probe_image_size(source)
     run([
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
@@ -339,7 +344,7 @@ def main() -> int:
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--report", type=Path, default=None, help="JSON 报告输出路径")
     ap.add_argument("--require-real-ids", action="store_true",
-                    help="发布构建：编号/提供者/内容编号仍为占位时判 FAIL")
+                    help="发布构建：编号/署名缺失、提供者/内容编号仍占位时判 FAIL（--dry-run 下同样生效）")
     ap.add_argument("--dry-run", action="store_true", help="只打印 ffmpeg 命令")
     args = ap.parse_args()
     args.metadata = not args.no_metadata
@@ -374,9 +379,14 @@ def main() -> int:
                 else build_video(args, font, args.dry_run)
             report["input"] = str(args.input)
             report["output"] = str(args.output)
+            id_problems = placeholder_problems(args.code, args.credit,
+                                               args.provider_code, args.content_id) \
+                if args.require_real_ids else []
             if args.dry_run:
+                report["checks"] = {"problems": id_problems,
+                                    "verdict": "PASS" if not id_problems else "FAIL"}
                 print(json.dumps(report, ensure_ascii=False, indent=2))
-                return 0
+                return 0 if not id_problems else 20
             after = probe(args.output)
             fps = None
             try:
@@ -384,10 +394,7 @@ def main() -> int:
                 fps = float(num) / float(den) if float(den) else None
             except (ValueError, ZeroDivisionError):
                 pass
-            problems = verify(built["before"], after, built["tags"], fps)
-            if args.require_real_ids:
-                problems += placeholder_problems(args.code, args.credit,
-                                                 args.provider_code, args.content_id)
+            problems = verify(built["before"], after, built["tags"], fps) + id_problems
             report["probes"] = {"before": summarize(built["before"]), "after": summarize(after)}
             report["tags_after"] = tags_of(after)
             report["checks"] = {"problems": problems, "verdict": "PASS" if not problems else "FAIL"}

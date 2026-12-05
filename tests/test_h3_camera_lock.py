@@ -4,18 +4,22 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 try:
     import cv2
-except ImportError:  # the script itself needs cv2; without it nothing here can run
-    cv2 = None
+    import numpy as np
+except ImportError:  # the script needs both at module scope, so without them nothing here can run
+    cv2 = np = None
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "skills" / "short-drama-pipeline" / "scripts" / "h3_camera_lock.py"
-spec = importlib.util.spec_from_file_location("h3_camera_lock_mod", SCRIPT)
-lock = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(lock)
+needs_cv = unittest.skipIf(cv2 is None or np is None, "cv2/numpy not installed")
+
+if cv2 is not None and np is not None:
+    spec = importlib.util.spec_from_file_location("h3_camera_lock_mod", SCRIPT)
+    lock = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lock)
+else:
+    lock = None
 
 
 def textured(seed=7, size=320):
@@ -24,7 +28,7 @@ def textured(seed=7, size=320):
     return cv2.GaussianBlur(img, (5, 5), 0)
 
 
-@unittest.skipIf(cv2 is None, "cv2 not installed")
+@needs_cv
 class ParseTests(unittest.TestCase):
     def test_parse_row_reads_the_affine_fields(self):
         d = lock.parse_row("scale=0.9991 dx=+0.45 dy=+7.59 rot=+0.01deg")
@@ -40,6 +44,7 @@ class ParseTests(unittest.TestCase):
             self.assertNotIn(shape_word, out)
 
 
+@needs_cv
 class RoutingTests(unittest.TestCase):
     def test_rows_without_an_affine_fit_route_to_the_anchor(self):
         self.assertTrue(lock.low_texture([], 60))
@@ -57,7 +62,7 @@ class RoutingTests(unittest.TestCase):
         self.assertFalse(lock.low_texture(rows, 60))
 
 
-@unittest.skipIf(cv2 is None, "cv2 not installed")
+@needs_cv
 class GeometryTests(unittest.TestCase):
     def test_orb_recovers_a_known_translation(self):
         base = textured()

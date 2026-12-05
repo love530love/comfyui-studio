@@ -41,9 +41,14 @@ class PlaceholderTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_missing_code_fails(self):
-        problems = co.placeholder_problems("", None, "abc123", "cid-0001")
+        problems = co.placeholder_problems("", "编剧：某某", "abc123", "cid-0001")
         self.assertEqual(len(problems), 1)
         self.assertIn("code missing", problems[0])
+
+    def test_missing_credit_fails(self):
+        problems = co.placeholder_problems("GZ-2026-0037-01", "", "abc123", "cid-0001")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("credit missing", problems[0])
 
 
 class FilterTests(unittest.TestCase):
@@ -161,6 +166,25 @@ class BuildTests(unittest.TestCase):
                 "--provider-code", "abc123", "--content-id", "cid-0001",
             )
             self.assertEqual(allowed.returncode, 0, allowed.stderr[-1000:] + allowed.stdout[-1000:])
+
+    def test_dry_run_still_gates_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            clip = self.make_clip(folder)
+            out = folder / "sub" / "out.mp4"
+            base = ["--input", str(clip), "--output", str(out),
+                    "--title", "《测试》", "--episode", "EP01", "--dry-run", "--require-real-ids"]
+            denied = self.run_script(*base)
+            self.assertEqual(denied.returncode, 20, denied.stdout[-1000:] + denied.stderr[-1000:])
+            payload = json.loads(denied.stdout[denied.stdout.index("{"):])
+            self.assertEqual(payload["checks"]["verdict"], "FAIL")
+            self.assertTrue(any("code" in p for p in payload["checks"]["problems"]))
+            self.assertTrue(any("credit" in p for p in payload["checks"]["problems"]))
+            self.assertFalse(out.parent.exists(), "dry-run must not create the output directory")
+            allowed = self.run_script(*base, "--code", "GZ-2026-0037-01", "--credit", "编剧：某某",
+                                      "--provider-code", "abc123", "--content-id", "cid-0001")
+            self.assertEqual(allowed.returncode, 0, allowed.stdout[-1000:] + allowed.stderr[-1000:])
+            self.assertEqual(json.loads(allowed.stdout[allowed.stdout.index("{"):])["checks"]["verdict"], "PASS")
 
     def test_video_and_cover_in_one_run(self):
         with tempfile.TemporaryDirectory() as tmp:
