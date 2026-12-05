@@ -60,6 +60,7 @@ RETENTION_ROW_RE = re.compile(
     r"^<(Subject|Picture|Video|Audio)\s+(\d+)>(?: \(([^)]*)\))?:\s*([A-Za-z_]+)(?:\s*-\s*(.*))?$"
 )
 LABEL_ROW_RE = re.compile(r"^<(Subject|Picture|Video|Audio)\s+(\d+)>\s+(?:is|are)\s+(.*)$")
+DEFINITION_HEAD_RE = re.compile(r"<(?:Subject|Picture|Video|Audio) \d+> (?:is|are) ")
 
 
 class PlanError(ValueError):
@@ -344,7 +345,8 @@ def run_checks(prompt: str, spec: dict, plan: dict) -> dict:
 
     # subject_definitions
     check("SD-01", "block", bool(definition_rows), f"{len(definition_rows)} 行")
-    check("SD-02", "block", all(len(re.findall(r"<(?:Subject|Picture|Video|Audio) \d+> (?:is|are) ", row)) == 1 for row in definition_rows), f"每行定义数={[len(re.findall(r'<(?:Subject|Picture|Video|Audio) \\d+> (?:is|are) ', row)) for row in definition_rows]}")
+    definition_counts = [len(DEFINITION_HEAD_RE.findall(row)) for row in definition_rows]
+    check("SD-02", "block", all(count == 1 for count in definition_counts), f"每行定义数={definition_counts}")
     malformed = [row for row in definition_rows if not LABEL_ROW_RE.match(row)]
     check("SD-03", "block", not malformed, malformed[0] if malformed else "")
     leading = [(match.group(1), int(match.group(2))) for row in definition_rows if (match := LABEL_ROW_RE.match(row))]
