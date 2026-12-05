@@ -83,6 +83,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 5. **Prompt 锁**：角色锚点逐字复制进 `prompt`，负面必填词逐字进 `negative`；`present` 道具必须有道具锚点。
 6. **三道图检**：G3 关键帧接触表、G4 视频首尾帧边界表、G5 成片切点对账；机检脚本只负责契约与拼图，签字仍由人做。G3 签字时逐镜产出**动态风险卡** `g4_watch`（复合件位置、握持关系、台面/背景陈设、道具颜色），G4 判读先核对风险项——静态合格的复合件常在动态暴露。
 7. **状态类验收项要取证**：验收句里含操作状态（折/锁/转/拉开/盖住/拧…）的镜头，G3 判定行必须给出**落盘裁图路径**，不接受把验收项抄一遍当理由；由 `g3_state_gate.py` 机检。
+8. **G4 投入顺序按锚点镜排**：一集最难最贵的那镜（高潮/反转镜）先渲先判，锚点 id 登记在 `G4_QC.md` 首行；它耗尽 take 预算仍 FAIL，铺垫镜就不必先花钱。锚点过了再抽它的首帧，前一镜用该帧作 `pictures[].role: end_frame` 走 FL2V/FL2VA **反向**接上（见 `references/continuity-control.md` 五-8/9）。此条暂无脚本兜底，靠 G4 签字时核对首行。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/check_continuity.py \
@@ -239,6 +240,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 - [ ] 每场有九格空间基准与轴线侧；相邻镜的位置、视线、持物手、动作进度可衔接
 - [ ] 视频提示词按 `shot-and-video-craft.md` 的契约写：原台词、说话者口型、OS/VO 不张口、具体声源、起终状态齐全
 - [ ] 同场景连续镜头已按 `chain_from` 做尾帧接力，相邻镜无光影/站位跳变
+- [ ] G4 锚点镜已先渲并登记在 `G4_QC.md` 首行；前一镜已用锚点首帧按 `end_frame` 反向接上（锚点在开场时注明不适用）
 - [ ] ep02 起 `check_continuity.py` 0 error；warning 逐条有处置记录
 - [ ] 状态变化（摘盔/换手/换装/添伤）均有 `state_change` 或 `time_jump` 镜，且写 `motivated_by`
 - [ ] 同场 `axis_side` 未无故翻转；运动/视线方向连续

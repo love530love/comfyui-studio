@@ -26,6 +26,12 @@
 
 `scripts/compliance_overlay.py`：一次生成国内发布所需的像素标识与容器标签，且不改时长——0–3 s 主标识条（法规原文 + 剧名/集号 + 编号占位 + 首集署名）、右上角常驻「AI生成」角标、封面底部小字；视频重编、音频 stream-copy，随后 remux 写 `comment/AIGC/AIGC_Provider/AIGC_ContentID`（占位值保持 `PLACEHOLDER`）。构建后自动复测时长/帧率/画幅/音频参数/标签，退出码 0 PASS / 20 VERIFY FAIL / 30 ERROR。版式比例来自 ORDER-13 候选包（768×1344 / 24 fps，2026-11-29 像素验证）。同一调用可同时给 `--input/--output` 与 `--cover/--cover-output`，视频与封面分两段独立构建（0.4.8 修复了给 `--cover` 时跳过视频的缺陷）。发布构建加 `--require-real-ids`：编号为空或任何字段仍是「PLACEHOLDER / 待填 / 〔…〕」占位时直接判 FAIL（退出码 20），防止占位值被打包上传（0.4.9）。0.5.1 起脚本入口把 stdout/stderr 强制为 UTF-8，管道调用不再因系统 locale 为 cp1252 时输出中文 JSON 崩溃（此前会让退出码从 20/0 变成 1，绕过发布闸门判定）。
 
+## 借鉴 BeefTV 的高潮优先接镜（0.5.6）
+
+调研 `glanderness/BeefTV`（2819★，TS+Go/Wails 本地优先桌面视频工作台，2026-12-05 仍在提交；全文见 `D:/ShortDramas/BeefTV开源项目调研与融入评估_20261205.md`）。结论是**不整机接入、不引依赖**：它的本体是自带 Agent 与云端 provider 的成品应用，`plugin-packages` 75 个 provider 几乎全是付费 API，唯一接本机 ComfyUI 的通路在另一仓库且默认 `127.0.0.1:8188`；连续性、状态取证、时长闭合、跨集账本、阶段门禁这五项它全面弱于本插件，重叠处没有可搬的东西。许可也不允许：根 `LICENSE` 是自拟的 "BeefTV Source Available License 1.0"（GitHub 判 `NOASSERTION`），对外提供服务需书面授权。
+
+值得搬的只有一处，且它落在 MIT 子组件里：`plugins/beeftv-skills/LICENSE` 是 MIT，其 `beeftv-climax-first` 技能提出「先渲高潮镜 → 本地 FFmpeg 免费抽首尾帧 → 前一镜以锚点首帧为**尾帧**反向生成（L2V/FL2V）」。本仓库早就有 `minimax_h3_fl2va_*` 权重和 `h3_prompt6.py` 的 `role: end_frame`，只是一直只用于正向接力，反向这一半没人写。据此在 `references/continuity-control.md` 五-8/9/10 与 SKILL.md 规则 8 加入**锚点镜先渲 + 反向接镜**，并在场记清单加一条核对项。诚实标注边界：此条**尚无脚本兜底**，靠 G4 签字核对 `G4_QC.md` 首行——正是我在调研报告里批评 BeefTV 文档承诺超出脚本能力的那个问题，不留成隐性承诺。
+
 ## CI 依赖与 Python 3.11 兼容（0.5.5）
 
 `ci` 工作流原先只有 `checkout` + `setup-python`，从不装依赖，而 `tests/` 有 4 个模块直接 `import yaml`，于是自 `eb052f3`（2026-11-26）起连续 11 次运行全红，报 `ModuleNotFoundError: No module named 'yaml'`；补一步 `python -m pip install pyyaml`。补完仍有 3.11 两个 job 红：`h3_prompt6.py` 的 SD-02 把 `r'... \d+ ...'` 写在 f-string 表达式里，这是 PEP 701 才允许的写法，3.11 直接 `SyntaxError: f-string expression part cannot include a backslash`，使整份编译门返回 1。改法是提到模块级 `DEFINITION_HEAD_RE` 并把逐行计数放进变量。顺带修掉一个隐藏失真：旧写法在判定条件外又手抄了一份正则，且把 `\d` 写成 `\\d`，所以 detail 永远打印 `每行定义数=[0, 0, 0]`；现在两处共用同一模式，三例对照（正常 / 一行两条定义 / 单主体）判定与旧版一致、detail 变为真实的 `[1, 1, 1]` 与 `[1, 2, 1]`。验证：conda py311（3.11.13）`Ran 77 tests OK (skipped=3)`，ComfyUI venv（3.12.11）`Ran 77 tests OK`。踩到的坑记一笔：`ast.parse(..., feature_version=(3,11))` 抓不到 f-string 反斜杠这类 tokenizer 层限制，跨版本语法兼容要用真 3.11 跑 `python -m compileall`。
