@@ -20,6 +20,7 @@
 ep05 s009 的 shotlist 写 `camera: handheld follow`，plan 却把它改写成「three-second locked-off hold」，渲染忠实跟随 plan，成片量出来确实是三脚架级——机位口径在 G2→plan 这一步就丢了，而 G4 拿 plan 当契约，偏差被洗成"符合"。
 
 - 修正落在编译器契约文档：`shots[].camera` 必须直传 shotlist 的 `camera` 字段语义，plan 只负责把它翻成英文措辞，不得默认改写成 locked-off；shotlist 是 `camera` 的唯一真源。纯文档变更，无脚本与阈值改动，`Ran 219 tests … OK` 不变。
+- 交付：内容提交 `2b3c410` 打上注解 tag `v0.5.21`，`dist/comfyui-studio-0.5.21.zip` 52 条目（文件集与 0.5.20 逐一对齐，仅 `h3-prompt6-compiler.md` 内容与 `plugin.json` 版本变化），sha256 `692076292a351fadd5180afc476dc4e46dc0d4b98f8055fb1b5c02b3d2664145`；本地插件安装器重装后安装记录回 `version 0.5.21`、`enabled true`，缓存只剩 `0.5.21` 一个目录，其中 `references/h3-prompt6-compiler.md` 去 CR 后与工作树逐字节一致。
 
 ## H3 会换一个取景重画，而两条机位尺子全都看不见（0.5.20）
 
