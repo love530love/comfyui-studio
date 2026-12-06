@@ -11,9 +11,24 @@
 | MCP `comfyui-studio-runner` | 在 ComfyUI 的 `.venv` 中运行 `comfyui-runner`，提供状态、重启、工作流提交、任务轮询、输出与模型查询 |
 | MCP `comfyui-studio-pycharm` | 把 stdio MCP 转发到 PyCharm 内置 Web 服务的 SSE 接口，用 IDE 终端与项目绑定运行 ComfyUI |
 | 技能 `comfyui-image` | Z-Image Turbo 文生图、角色一致性、关键帧批量生成 |
-| 技能 `comfyui-video` | Wan2.1 文生视频、图生视频、动作迁移，非阻塞任务与 `gifs` 输出处理 |
+| 技能 `comfyui-video` | Wan2.1 文生视频、图生视频、动作迁移，MiniMax H3 单镜与链式多镜（含接缝机检），非阻塞任务与 `gifs` 输出处理 |
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
+
+## G4 判读闸与 H3 链式多镜实测（0.5.12）
+
+ORDER-15 的复核把两个缺口点名给我：交付 QC 前面没有 G4 签核闸（F-P0-02），以及「哪一镜可以进 G5」只活在人读的 `G4_QC.md` 里。这一版补上机检，并把 P1 链式实验的实测写进技能。
+
+- `scripts/g4_verdict_gate.py`（新，14 个单测）：按 shotlist 逐镜核对最新 take 的判定词、判定词是否在词表、`ok: true` 的结论能否解析到**真实落盘**的证据文件。两个记录面都读——verdict JSON 优先，其次 `G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节；没有记录的镜，用 `04_video` 下有没有成片区分「产出后漏签」和「根本没产出」。退出码 0 放行 / 1 阻断 / 2 输入缺失，只读，唯一写出是 `--json` 报告。
+- 盘上真值（不是合成）：ep04 24 镜 → 放行 11、阻断 13（s006 `FAIL_FIX` 与 s015 `FAIL` 来自 verdict JSON，s013、s017 `FAIL` 来自 `G4_QC.md`，另 9 镜无成片）；ep03 24 镜 → 放行 0，只有 3 个批次 JSON、没有 `G4_QC.md`。
+- F31（新失败模式）：**「G4 收尾 13/13」这句结论在 ep01–ep03 的盘上找不到任何逐镜判定**——只有 manifest 重签与边界接触表。已把它作为日期化更正写进项目账本，处置（回填 `G4_QC.md` 还是标注为遗留）待拍板。
+- `comfyui-video` 新增 `references/h3-multishot-chain.md`：`H3MultishotSampler` 链式多镜的节点参数、脚本 `---` 独占一行的分隔律（`h3_multishot_utils.py:540`，`shot_count: 0` 是按块数，见 :2368/:4119）、逐字重复描述律、`H3ChainNormalize` 与流式母带、接缝机检阈值。本机实测：768×1344、141 帧/块、euler+beta 14 步，冷启动单块 `Prompt executed in 00:24:59`，链式块 1 提交→落盘 22m53s；同卡有其它驻留进程时日志从 `TE evicted; 20.9 GB free for the DiT` 掉到 `7.1 GB free`。
+- `delivery-qc.md` 加了「前置：G4 判读闸」，明确 `g4_verdict_gate.py` 与 `delivery_qc.py` 不可互替。
+
+诚实边界：闸只能证明「这一镜的 PASS 指向了看得见的文件」，不能证明像素正确——绿灯不等于画面是同一个场景，接触表仍要人看。同一镜在两个记录面都有判读时，本闸以 JSON 为准并给出人工复核警告，不自动取更严的那个。「测不出」措辞在 verdict JSON 侧是阻断、在 `G4_QC.md` 侧只告警，这个不对称是刻意的（md 是叙述文档，措辞命中不等于结论由量测失败背书），要改成硬阻断需要先看清历史小节里有多少误伤。链式的漂移改善数值（1.49x → 1.22x）是插件作者在 `master_00131` 上的测量，不是本机复现。
+
+测试计数（同一份代码，三种解释器口径）：本机 ComfyUI `.venv`（Python 3.12 + cv2 4.13 + numpy）`Ran 155 … OK`；py311（有 yaml、无 numpy）`Ran 155 … OK (skipped=25)`；CI 四个 matrix 的数在推送后按 `gh run list` 另记，不拿本机数代替。
+
 
 ## 判读工具的第三条状态：测不出不等于通过（0.5.11）
 
