@@ -22,8 +22,9 @@ ep05 首轮 G4 用现成机检跑两条已渲镜头，`h3_cutdiff.py` 两条都 
 复核用三把静态尺子量同一窗口（帧 2–84）：杯体质心 x 716.5–716.8（±0.2px）、冰箱门边列位置 318–319（±1px）、右下角模板 dx/dy ≤1px（conf 0.973–0.995）。机位是钉住的——那 32px 是人。原因是这一镜人物从腰以上占满竖画幅，ORB 特征点多数落在他身上，RANSAC 取多数内点，仿射解拟合的是呼吸和手势；匹配数仍有 314–400，远高于 `--low-matches 60`，所以低纹理兜底路线不会触发，越界数字看起来完全可信。
 
 - 改法：`h3_camera_lock.py` 新增 `--roi x,y,w,h`，只在已知静止区域内检测特征点；未加 `--roi` 而判 NOT LOCKED 时，结论后强制打印这条复核提示。测试先行 `test_roi_keeps_a_moving_subject_out_of_the_affine_fit`：合成一条"左半在动、右半静止"的素材，先断全帧拟合确实被带偏（|dx| > 20，这条在改前就通过，等于用测试复现了污染），再断加 `--roi` 后 dx/dy < 3——改前该用例 `TypeError: orb_drift() got an unexpected keyword argument 'roi'`。本机 `Ran 171 tests … OK`（0.5.18 是 170）。
-- 同批入册 F42/F43/F44（库 44 条）。F43 是另一类"看着是缺陷其实不在片里"：`ep05_s020` 生成 124 帧 = 5.17s 而窗口只有 3.5s，plan 的 beats 排到 3.3s，于是台词被推到窗口外——音频 RMS 尖峰在 4.1–4.6s，嘴部 MAD 尾段均值 4.33/峰值 15.66 对窗口内 1.64，烧录字幕「我没点」在帧 96–121，窗口内该区域亮字像素为 0。要口型对上就得让 beats 覆盖全长，但那会把模型自绘的字幕一起放进片，违反"中文文字后期叠层"，所以维持 3.5s 静音窗口，台词交音频方案。
+- 同批入册 F42/F43/F44（库 44 条）。F43 是另一类"看着是缺陷其实不在片里"：`ep05_s020` 生成 124 帧 = 5.17s 而窗口只有 3.5s，plan 的 beats 排到 3.3s 也压不住模型自己的节奏——台词实际落在窗口之外的尾段：音频 RMS 尖峰在 4.1–4.6s，嘴部 MAD 尾段均值 4.33/峰值 15.66 对窗口内 1.64，烧录字幕「我没点」在帧 96–121，窗口内该区域亮字像素为 0。要口型对上就得让 beats 覆盖全长，但那会把模型自绘的字幕一起放进片，违反"中文文字后期叠层"，所以维持 3.5s 静音窗口，台词交音频方案。
 - F44 是锚点与关键帧打架的新证据：`chenmo` 锚点写死"left cheek"，而 ep05 部分关键帧把标记落在镜头可见侧。s018（无中性句）那块约 12px 标记随镜内淡出；s020（有"the camera sees the one side of his face the keyframe shows"）同一标记在 n42 与 n104 都还在。规则：冲突在 plan 的 `features:` 里就地覆盖，不改锚点（ep04 的 spec 已按哈希钉住），覆盖句只用主体相对措辞。
+- 交付：CI run 47644112342 四个 matrix（ubuntu/windows × 3.11/3.12）各 `Ran 171 … OK (skipped=37)`，即 CI 实际执行 134 个；新增的 `test_roi_keeps_a_moving_subject_out_of_the_affine_fit` 在四个 matrix 都是真跑、未被跳过。`dist/comfyui-studio-0.5.19.zip` 49 条目（与 0.5.18 同口径：不含目录项与 `tests/`），sha256 `7b85b2726b4d556fc90fe2cf80aaeed58bc04c442f28d95c02573d2e918e82fc`，按 tag `v0.5.19`（= 内容提交 `c195b72`）重建并用本地插件安装器重装，安装记录回 `version 0.5.19`；缓存 `plugins/cache/local/comfyui-studio/0.5.19/skills/short-drama-pipeline/scripts/h3_camera_lock.py` 内 `roi` 出现 15 次，`failure-modes.md` 44 条 F 编号，旧 `0.5.18` 缓存目录已不在盘上。
 
 ## 带对白的 plan 以前永远过不了编译门（0.5.18）
 
