@@ -27,7 +27,7 @@
 
 诚实边界：链式的**接缝质量**本机没有测到，只有成本与稳定性结论——「块 ≥2 太贵且会连服务一起拖死」是已证的，「链式是否比尾帧接力更连贯」是**未测**，不是「测了不达标」。插件作者声称的漂移改善 1.49x→1.22x 仍在 `master_00131` 上，本机未复现。G4 判读闸对 ep04 仍退出 1（s013 的 ERROR 指向没有使用的视频资产，成片槽位走的是静帧），所以 **ep04 依旧不可发布**，这不是被 0.5.13 修掉的東西。
 
-测试计数：本机 `.venv`（3.12 + cv2 4.13 + numpy）`Ran 155 … OK`；py311（有 yaml、无 numpy）`Ran 155 … OK (skipped=25)`；CI 四个 matrix 的数在推送后按 `gh run list` 另记。新增契约的覆盖点在 `SpecCheckTests.test_missing_audio_fails`，纯函数断言，不依赖 ffmpeg，所以缺 ffmpeg 的 CI 也会真的跑到它。
+测试计数：本机 `.venv`（3.12 + cv2 4.13 + numpy）`Ran 155 … OK`；py311（有 yaml、无 numpy）`Ran 155 … OK (skipped=25)`；CI run 47613274525 四个 matrix（ubuntu/windows × 3.11/3.12）各 `Ran 155 … OK (skipped=36)`，即 CI 实际执行 119 个。新增契约的覆盖点在 `SpecCheckTests.test_missing_audio_fails`，纯函数断言、无 skip 装饰器，所以缺 ffmpeg 的 CI 也会真的跑到它。
 
 ## G4 判读闸与 H3 链式多镜实测（0.5.12）
 
