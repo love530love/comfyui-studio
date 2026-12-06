@@ -23,6 +23,7 @@ ep03 的 G5 画面待办收口时踩实了三条只在"重导一次看看"里才
 - **F39 PIL 叠层抄了 cv2 的 `COLOR_RGBA2BGRA`**：s015 通知图标、s001 徽标全渲染成蓝色。症状是"颜色饱和、位置正确、色相互换"，缩略图看不出来。规则：cv2 管线才转 BGRA，PIL 管线保持 RGBA；叠层验收必须含一个饱和色元素并 1:1 放大看。
 - **F40 屏上合成不能目测定四角**：首轮三处叠层全废（面板半覆盖露出原屏薄荷色、渐暗读成硬边黑卡片、层间 0.2 s 纯白空屏）。改用连续黑段探针量玻璃边界（`_probe_runs.py` / `_probe_dim_edges.py`，取漂移后仍连续暗的段）、四角内缩、遮罩软边（fillPoly + GaussianBlur blur=61），并要求同镜层窗末端等于该镜 `dim_at`。
 - 本轮为文档与规范变更，脚本无改动；`0.5.17` 随附的 ep03 证据：母带 `07_exports/ep03_video_v7.mp4`（1920 帧 / 80.000000 s / 与 v4 帧哈希 0 差异），`delivery_qc --profile house_vertical` = PASS 7 / WARN 0 / FAIL 1（`audio_stream`，F32 本意）/ SKIP 1，报告 `order37/09_logs/_delivery_qc/ep03_v7_house.{json,md}`。
+- 测试：无新增用例（纯文档），本机 venv 与 CI run 47631884093 四个 matrix（ubuntu/windows × 3.11/3.12）各 `Ran 168 … OK (skipped=36)`，即 CI 实际执行 132 个，计数与 0.5.16 相同。`dist/comfyui-studio-0.5.17.zip` 49 条目，sha256 前缀 `086ee45d5ae60236`，按 tag `v0.5.17`（= 内容提交 `056a12f`）重建并重装，缓存 `plugins/cache/local/comfyui-studio/0.5.17` 内 `failure-modes.md` 含 40 条 F 编号。
 
 ## G4 闸只认绑定到交付 take 的判读（0.5.16）
 
