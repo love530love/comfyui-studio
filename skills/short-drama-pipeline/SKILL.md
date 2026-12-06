@@ -85,7 +85,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 5. **Prompt 锁**：角色锚点逐字复制进 `prompt`，负面必填词逐字进 `negative`；`present` 道具必须有道具锚点。
 6. **三道图检**：G3 关键帧接触表、G4 视频首尾帧边界表、G5 成片切点对账；机检脚本只负责契约与拼图，签字仍由人做。G3 签字时逐镜产出**动态风险卡** `g4_watch`（复合件位置、握持关系、台面/背景陈设、道具颜色），G4 判读先核对风险项——静态合格的复合件常在动态暴露。
 7. **状态类验收项要取证**：验收句里含操作状态（折/锁/转/拉开/盖住/拧…）的镜头，G3 判定行必须给出**落盘裁图路径**，不接受把验收项抄一遍当理由；由 `g3_state_gate.py` 机检。
-8. **G4 投入顺序按锚点镜排**：一集最难最贵的那镜（高潮/反转镜）先渲先判，锚点 id 登记在 `G4_QC.md` 首行；它耗尽 take 预算仍 FAIL，铺垫镜就不必先花钱。锚点过了再抽它的首帧，前一镜用该帧作 `pictures[].role: end_frame` 走 FL2V/FL2VA **反向**接上（见 `references/continuity-control.md` 五-8/9）。此条暂无脚本兜底，靠 G4 签字时核对首行。
+8. **G4 投入顺序按锚点镜排**：一集最难最贵的那镜（高潮/反转镜）先渲先判，锚点 id 登记在 `G4_QC.md` 首行；它耗尽 take 预算仍 FAIL，铺垫镜就不必先花钱。锚点过了再抽它的首帧，前一镜用该帧作 `pictures[].role: end_frame` 走 FL2V/FL2VA **反向**接上（见 `references/continuity-control.md` 五-8/9）。此条的**先后顺序**暂无脚本兜底，靠 G4 签字时核对首行；该镜有没有判读记录、PASS 有没有落盘证据，由 `g4_verdict_gate.py` 机检。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/check_continuity.py \
@@ -104,6 +104,15 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 ```
 
 退出码 1 = 有状态镜缺落盘证据。**闸只认静态操作态**：「拇指起落一次」「笔尖点三下」这类视频期动作首帧里没有可裁证据，不该命中也不命中；「动作由谁执行」和「构图会不会中途改写」只能靠 G3 逐镜裁图看像素，别把本闸当成「状态项都过我了」。
+
+G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。它读两个记录面——`09_logs` 下的 verdict JSON 和 `04_video/epNN/G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节（同镜多小节按出现顺序，最后一个 take 说话）；ep04 实测 24 镜只有 2 镜有 JSON，其余判读只活在 md 标题里，所以两路都得认。三件事：判定词必须在 PASS/FAIL 词表内且最新 take 是 PASS；每个 `ok: true` 的结论要有能在 `09_logs` / `04_video` / `03_keyframes` 下按 basename 解析到的落盘证据文件；正文出现「测不出 / 无法判定 / unmeasured」一律否掉或降级为警告（F28 同源）。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/g4_verdict_gate.py \
+  --project <project_root> --episode 4 --json <project_root>/09_logs/g4_verdict_gate_ep04.json
+```
+
+退出码 1 = 有阻断项。缺记录的镜会分开报「有成片但未签核」和「尚未产出」，前者是漏签、后者是进度，别混成一条。闸不替人看像素：它只能证明「这一镜的 PASS 指向了看得见的文件」，不能证明那个文件里的内容真的对。
 
 跨集汇总用 `consistency_ledger.py`（只读，产出台账 JSON + Markdown）：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵。ep01 为 legacy 基线，契约错误跳过；ep02 起沿用 `--strict` 规则。
 
@@ -306,6 +315,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] 角色锚点、负面必填词、道具锚点与 `contracts.yaml` 逐字一致
 - [ ] G3 关键帧接触表、G4 首尾帧边界表已签字
 - [ ] `g3_state_gate.py` 退出码 0：状态类验收镜的判定行都带可解析的落盘裁图路径
+- [ ] `g4_verdict_gate.py` 退出码 0：每一镜的最新 take 判 PASS，且 PASS 的结论都能解析到落盘证据
 - [ ] 连续性台账与上一集成片核对通过（服装/伤势/道具/昼夜/朝向）
 - [ ] 角色三项核对（发色/服装编号/标志物）全部通过
 - [ ] 所有 `video: true` 镜头有对应 mp4，其余镜头为静帧+运镜；低动态 H3 镜头已改静帧+推拉

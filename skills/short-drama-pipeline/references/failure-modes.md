@@ -182,3 +182,18 @@
 - 机制：CI 只 `pip install pyyaml`。那版测试把 `import numpy as np` 写在 `try: import cv2 / except ImportError` **之外**，保护只做了一半。缺依赖的测试模块在 unittest 里是 `unittest.loader._FailedTest`（ERROR），不是 skip，于是 0 个断言失败也能拖红全部组合。
 - 修法：需要重依赖的测试模块统一写成 `try: import cv2 / import numpy as np` 同一个 `try`、失败时置 `cv2 = np = None`，再给每个 TestCase 类挂 `@needs_cv`（见 `tests/test_h3_camera_lock.py:7-15`）。发布链条上「本机 `unittest discover` 全绿」之后必须再看 `gh run list --branch main`，**CI 绿了才打 tag**；0.5.11 起已按此执行。
 - 推广：文档里每一句「N 个用例全绿」都要写明解释器与依赖口径。真实差异不小——0.5.11 本机是 `Ran 141 … OK`（3.12 有 cv2/numpy），无 numpy 的 py311 是 `Ran 141 … OK (skipped=25)`，CI（cv2/numpy/Pillow/ffmpeg 全缺）是 `Ran 141 … OK (skipped=36)`，即 CI 只执行 105 个。同理，「已入库 / 已装好」这类交付断言要按 ZIP、安装缓存、运行版本三处各自核一遍字节，不能只查仓库工作树。
+
+## F30 链式脚本的 `---` 写成行内，三镜塌成一镜脏镜
+
+- 现象：2026-12-06 order37 ep04 P1 链式实验提交 3 block（`59139162` 前的 `d2084cf0`），ComfyUI 日志只报 `shot 1/1 (141f @ 768x1344)`，跑了 141 s 后被中断；提交本身返回成功，没有任何报错。
+- 机制：`_parse_script` 用 `re.split(r"(?m)^---\s*$", text)`（`h3_multishot_utils.py:540`），分隔符必须**独占一行**。用 `"---".join(blocks)` 拼出的 `…camera.---The two men…` 匹配不到边界，于是整段文本（含两处字面 `---`）被当成**一个** prompt 送进模型。所以代价不是「少生成两镜」，而是「用一份被污染的单镜 prompt 生成一整镜」——比直接失败贵得多。`shot_count=0` 时块数直接决定 `n`（`:2367-2368`），块塌了 `n` 也塌，节点完全静默。
+- 修法：拼接固定用 `"\n---\n".join(blocks)`；提交前用**插件自己的**解析函数离线断言一次（`len(_parse_script(script))` == 期望块数，一行就够）；提交后 30 s 内在日志确认 `shot 1/N` 的 N 等于期望值，N 不对立即中断——`/interrupt` 是 POST，urllib 不带 body 会退化成 GET 拿到 404。
+- 推广：任何「靠文本约定分块」的节点，提交侧都要做一次与执行侧同源的解析断言。提交返回 prompt_id 成功只证明图被接受，不证明脚本被正确理解。
+
+## F31 「G4 收口」只有接触表，没有落盘判定：判读随会话一起蒸发
+
+- 现象：`g4_verdict_gate.py` 首跑 ep01/ep02/ep03，24 镜全部报「无判读记录」，而这三集都有成片（ep03 的 `04_video/ep03/` 有 13 个 mp4），台账记忆写的是「ep03 G4 收口 13/13」。
+- 机制：三条候选记录面其实都没承载过判定。`G4_QC.md` 只有 ep04 有；`09_logs/videos_manifest_ep03.json` 的字段是 created/fps/frames/keyframe/keyframe_sha256/mode/model/prompt/prompt_id/seed/trim_seconds/video/video_sha256/vram_peak_mib/wall_seconds——**没有 verdict 字段**，它是溯源账本而不是判读台账；`09_logs/ep03_qc_notes.md` 首行标题是「ep03 **G3** 逐镜目检台账」。所谓「收口」是 `g4_closeout_ep03.py` 重写了 manifest、shotlist、尾帧接力图与 `G4_BOUNDARY_CONTACT.png`，它一个字判定都不写。
+- 代价：判读只存在于当时那个会话的上下文里。换会话、换人、甚至同一人隔一天，都无法回答「这一镜凭什么算过」；G5 之后也无法回溯成片里的某条缺陷由哪一镜的哪条结论背书。收口脚本跑成功 + 产出一张接触表，被读成了「有判定」。
+- 修法：签核约定从 ep04 起落在两个面——`04_video/epNN/G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节与 `09_logs/**/epNN_sNNN*_verdict.json`，`g4_verdict_gate.py` 只认这两面并核证据文件是否真在盘上。ep01–ep03 要么按当时结论补写 `G4_QC.md`（判定 + 证据路径），要么显式标 legacy（与 `consistency_ledger.py` 对 ep01 的 legacy 口径一致），不得继续沿用「已收口」的说法。
+- 推广：任何「某阶段已完成」的断言，先指出哪一份文件、哪一个字段承载了这个判定。没有字段承载的完成状态，等于没有完成状态。
