@@ -15,6 +15,18 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## 带对白的 plan 以前永远过不了编译门（0.5.18）
+
+ep05 第一份有台词的 plan（`ep05_s020`，陈默对着满杯说「我没点。」）编译回来 `block=1`，两条命中：
+
+- `CX-02 — 未定义标签=['</d>']`：CX-02 用 `ANY_TOKEN_RE` 扫的是**整份 prompt**，于是对白的闭合标签 `</d>` 被当成一个没定义过的 `<Subject N>` 式标签。任何写了 `(S1) says … "<d>[zh] …</d>"` 的 plan 都必然撞上它——也就是说 DD-10 要求的正确对白写法，本身过不了门。
+- `DD-18 — 1 条对白缺终止符`：终止符正则只认 ASCII `[.?!]`，中文句号 `。` 结尾的合法台词被判成缺终止符。
+
+改法两处，都在 `skills/short-drama-pipeline/scripts/h3_prompt6.py`：CX-02 先 `DIALOGUE_RE.sub("", prompt)` 把对白区间摘掉再取标签集合；DD-18 的正则扩成 `[.?!。？！]\s*$`。
+
+- 测试：先写两条 RED（`test_spoken_line_plan_compiles` 断 `block == 0` 且台词原样进 prompt、`test_cjk_line_ending_counts_as_terminated` 断 `。` 结尾不判 FAIL），复现的失败正是上面两条；改完 `Ran 170 tests … OK`（0.5.17 是 168）。`ep05_s020` 重新编译 `block=0 warn=0 review=2`，台词 `<d>[zh] 我没点。</d>` 原样出现在六段 prompt 里。
+- 附带口径：对白只在该镜的口型必须由模型自己生成时才写进 prompt；本集其余 12 镜的 plan 一律不带 `audio:` 段，台词层等 workbuddyai 的音频方案，不在 G4 里自行上 TTS。
+
 ## 画面侧三条硬判据：补标签不许动像素、叠层通道序、屏上合成先量界（0.5.17）
 
 ep03 的 G5 画面待办收口时踩实了三条只在"重导一次看看"里才会暴露的坑，全部量化后写进失败模式库（F38/F39/F40）。

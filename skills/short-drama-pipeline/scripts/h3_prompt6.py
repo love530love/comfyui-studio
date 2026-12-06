@@ -457,7 +457,7 @@ def run_checks(prompt: str, spec: dict, plan: dict) -> dict:
     invariants = spec.get("invariants") or []
     missing_invariants = [item for item in invariants if " ".join(item.lower().split()) not in " ".join(detailed_body.lower().split())]
     check("DD-17", "warn", not missing_invariants, f"缺失不变式: {missing_invariants[:2]}" if missing_invariants else "")
-    punctuation = [item for item in dialogues if not re.search(r"[.?!]\s*$", item.strip())]
+    punctuation = [item for item in dialogues if not re.search(r"[.?!。？！]\s*$", item.strip())]
     check("DD-18", "warn", not punctuation, f"{len(punctuation)} 条对白缺终止符")
 
     # sound / music / cross
@@ -469,9 +469,8 @@ def run_checks(prompt: str, spec: dict, plan: dict) -> dict:
     check("NM-02", "block", not any(item.strip() and item.strip() in music_body for item in dialogues), "")
     check("NM-03", "warn", music_body.strip().upper() == "N/A" or len(music_body.split()) >= 6, "")
     check("CX-01", "block", used <= defined, "")
-    tokens = set(ANY_TOKEN_RE.findall(prompt))
-    legal = defined | set(re.findall(r"<d>.*?</d>", prompt, re.S))
-    illegal = sorted(token for token in tokens if token not in legal and not token.startswith("<d>"))
+    tokens = set(ANY_TOKEN_RE.findall(DIALOGUE_RE.sub("", prompt)))
+    illegal = sorted(token for token in tokens if token not in defined)
     check("CX-02", "block", not illegal, f"未定义标签={illegal[:5]}" if illegal else "")
     check("CX-03", "warn", bool(spec.get("prompt_sha256")), "")
     check("CX-04", "warn", bool(spec.get("keyframe_sha256")), "建议给 picture file 记 sha256", review=not spec.get("keyframe_sha256"))

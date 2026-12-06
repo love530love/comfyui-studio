@@ -163,6 +163,40 @@ class H3Prompt6Test(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stdout)
             self.assertIn("PLAN-ERROR", result.stderr)
 
+    def test_spoken_line_plan_compiles(self):
+        plan = make_plan()
+        plan["audio"] = [{"n": 1, "is": "the man's speaking voice (S1), low and flat, Mandarin"}]
+        plan["retention"].append({"label": "<Audio 1>", "marker": "reference",
+                                  "note": "one short line in the same low flat register"})
+        plan["shots"][0]["text"] = (
+            "He stands just inside the threshold and does not step out. (S1) says, without lifting "
+            "his face, \"<d>[zh] 我没点。</d>\" The bag stays on the floor the whole shot."
+        )
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            self.assertEqual(check["block"], 0, [item for item in check["results"] if item["status"] == "FAIL"])
+            prompt = (tmp / "out" / "ep99_s001.prompt.txt").read_text(encoding="utf-8")
+            self.assertIn("<d>[zh] 我没点。</d>", prompt)
+
+    def test_cjk_line_ending_counts_as_terminated(self):
+        plan = make_plan()
+        plan["audio"] = [{"n": 1, "is": "the man's speaking voice (S1), low and flat, Mandarin"}]
+        plan["retention"].append({"label": "<Audio 1>", "marker": "reference",
+                                  "note": "one short line in the same low flat register"})
+        plan["shots"][0]["text"] = (
+            "He stands just inside the threshold. (S1) says \"<d>[zh] 我没点。</d>\" "
+            "The bag stays on the floor the whole shot."
+        )
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            warned = {item["id"] for item in check["results"] if item["status"] == "FAIL"}
+            self.assertNotIn("DD-18", warned, check["results"])
+
 
 if __name__ == "__main__":
     unittest.main()
