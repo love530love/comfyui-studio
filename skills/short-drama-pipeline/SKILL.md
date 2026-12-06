@@ -9,7 +9,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
-接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F29）。
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F37）。
 
 ## 目录契约
 
@@ -105,14 +105,14 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 退出码 1 = 有状态镜缺落盘证据。**闸只认静态操作态**：「拇指起落一次」「笔尖点三下」这类视频期动作首帧里没有可裁证据，不该命中也不命中；「动作由谁执行」和「构图会不会中途改写」只能靠 G3 逐镜裁图看像素，别把本闸当成「状态项都过我了」。
 
-G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视频镜读两个记录面——`09_logs` 下的 verdict JSON 和 `04_video/epNN/G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节（同镜多小节按出现顺序，最后一个 take 说话）；ep04 实测 24 镜只有 2 镜有 JSON，其余判读只活在 md 标题里，所以两路都得认。`video: false` 的静帧镜走第三路：交付物是 canonical 静帧，闸改认 `03_keyframes/epNN/G3_QC.md` 的逐镜判定表——静帧必须在盘上、判定必须在词表内且是 PASS、依据列不能为空，行里点名了证据文件就必须解析得到（一个都没点名只警告，G3 的证据文档规范归 `g3_state_gate.py`）；这类镜按视频口径会被整批误判成未产出（F35）。三件事：判定词必须在 PASS/FAIL 词表内且最新 take 是 PASS；每个 `ok: true` 的结论要有能在 `09_logs` / `04_video` / `03_keyframes` 下按 basename 解析到的落盘证据文件；正文出现「测不出 / 无法判定 / unmeasured」一律否掉或降级为警告（F28 同源）。
+G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视频镜读两个记录面——`09_logs` 下的 verdict JSON 和 `04_video/epNN/G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节（同镜多小节按出现顺序，最后一个 take 说话）；ep04 实测 24 镜只有 2 镜有 JSON，其余判读只活在 md 标题里，所以两路都得认。但 JSON 那一路要先**绑定交付 take**：正文必须点名该镜在 `videos_manifest*` 里的成片（文件名 / `video_sha256` / `prompt_id`），否则不进采信面——G3 关键帧候选裁决用的是同一套 `{jid, verdict, findings}` schema，`jid` 折叠到镜号后旧的关键帧 FAIL 会盖掉已签字的视频 PASS，反向一个关键帧 PASS 能把没签过字的视频镜直接放行；实测盘上 64 份 JSON 没有一份点名 mp4（F37）。`video: false` 的静帧镜走第三路：交付物是 canonical 静帧，闸改认 `03_keyframes/epNN/G3_QC.md` 的逐镜判定表——静帧必须在盘上、判定必须在词表内且是 PASS、依据列不能为空，行里点名了证据文件就必须解析得到（一个都没点名只警告，G3 的证据文档规范归 `g3_state_gate.py`）；这类镜按视频口径会被整批误判成未产出（F35）。三件事：判定词必须在 PASS/FAIL 词表内且最新 take 是 PASS；每个 `ok: true` 的结论要有能在 `09_logs` / `04_video` / `03_keyframes` 下按 basename 解析到的落盘证据文件；正文出现「测不出 / 无法判定 / unmeasured」一律否掉或降级为警告（F28 同源）。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/g4_verdict_gate.py \
   --project <project_root> --episode 4 --json <project_root>/09_logs/g4_verdict_gate_ep04.json
 ```
 
-退出码 1 = 有阻断项。缺记录的镜会分开报「有成片但未签核」和「尚未产出」，前者是漏签、后者是进度，别混成一条。静帧镜不落到这两条：它按第三路报「交付物未判读」或「canonical 静帧不在盘上」。闸不替人看像素：它只能证明「这一镜的 PASS 指向了看得见的文件」，不能证明那个文件里的内容真的对。
+退出码 1 = 有阻断项。缺记录的镜会分开报「有成片但未签核」和「尚未产出」，前者是漏签、后者是进度，别混成一条。静帧镜不落到这两条：它按第三路报「交付物未判读」或「canonical 静帧不在盘上」。被剔除的未绑定记录会汇总一条 `[note] N 份 verdict JSON 未绑定该镜交付 take，未采信` 并逐条 WARN——那不是闸在误杀，先看那份文件点名的是不是关键帧裁图。闸不替人看像素：它只能证明「这一镜的 PASS 指向了看得见的文件」，不能证明那个文件里的内容真的对。
 
 跨集汇总用 `consistency_ledger.py`（只读，产出台账 JSON + Markdown）：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵。ep01 为 legacy 基线，契约错误跳过；ep02 起沿用 `--strict` 规则。
 
@@ -301,7 +301,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] G2 已标 `h3_feasibility`（A/B/C）；B/C 类按对应路线设计，新场景首镜已探路
 - [ ] G4 prompt 全部经 `h3_prompt6.py` 编译（block 0）；G3 动态风险卡 `g4_watch` 已逐项核对
 - [ ] 脸部高度 ≥ 画面 15% 的镜已出**原生分辨率**面部裁剪（F23）；侧脸镜的不对称标记按可见侧核对（F22）
-- [ ] 每镜先 `h3_cutdiff.py` 探硬切，再 `h3_camera_lock.py` 跑 ORB/锚点漂移；相机锁定失败但 cutdiff 干净 = 推镜，按 `PASS(注)` 接受（F26）；脚本判 `unmeasured`（退出码 1）时**不得**记成 locked，要换路线定性（F28）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）
+- [ ] 每镜先 `h3_cutdiff.py` 探硬切，再 `h3_camera_lock.py` 跑 ORB/锚点漂移；相机锁定失败但 cutdiff 干净 = 推镜，按 `PASS(注)` 接受（F26）；脚本判 `unmeasured`（退出码 1）时**不得**记成 locked，要换路线定性（F28）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）；尖峰值贴近阈值时比**形状**不比大小——峰/邻域均值比 ≥10 且只持续 1–2 帧才是切镜，比值 <2 的长平台是运镜（F36）
 - [ ] `h3_window_align.py` 退出码 0：plan/spec/shotlist/manifest/timeline 五处窗口一致，且判 PASS 的窗口 == 交付窗口（F27）
 - [ ] 定点裁图先 `h3_seq_crop.py --grid` 量框再 `--box` 裁；全程顺序解码，不用 `CAP_PROP_POS_FRAMES` seek
 - [ ] take 之间能列出**变了什么**（prompt_sha / keyframe_sha / 构图），仅换 seed 不签新 take
@@ -313,7 +313,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] 状态变化（摘盔/换手/换装/添伤）均有 `state_change` 或 `time_jump` 镜，且写 `motivated_by`
 - [ ] 同场 `axis_side` 未无故翻转；运动/视线方向连续
 - [ ] 角色锚点、负面必填词、道具锚点与 `contracts.yaml` 逐字一致
-- [ ] G3 关键帧接触表、G4 首尾帧边界表已签字
+- [ ] G3 关键帧接触表、G4 首尾帧边界表已签字；G4 的 verdict JSON 正文点名了交付 take（不是关键帧裁图），否则该镜以 `G4_QC.md` 小节为准（F37）
 - [ ] `g3_state_gate.py` 退出码 0：状态类验收镜的判定行都带可解析的落盘裁图路径
 - [ ] `g4_verdict_gate.py` 退出码 0：每一镜的最新 take 判 PASS，且 PASS 的结论都能解析到落盘证据
 - [ ] 连续性台账与上一集成片核对通过（服装/伤势/道具/昼夜/朝向）

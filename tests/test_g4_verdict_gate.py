@@ -31,14 +31,28 @@ class GateTests(unittest.TestCase):
         (self.tmp / "shotlist" / "ep04.yaml").write_text(
             yaml.safe_dump({"episode": 4, "scenes": scenes}, allow_unicode=True), encoding="utf-8")
 
-    def write_verdict(self, sid, verdict, findings, name=None, age=0.0):
+    def write_verdict(self, sid, verdict, findings, name=None, age=0.0, takes=None):
+        """takes=None 沿用 `{sid}_h3.mp4`（视频 take 记录）；takes=[] 模拟只指到关键帧的 G3 记录。"""
         path = self.logs / (name or f"{sid}_verdict.json")
-        path.write_text(json.dumps(
-            {"jid": f"{sid}_h3", "verdict": verdict, "decision": "ship", "findings": findings},
-            ensure_ascii=False), encoding="utf-8")
+        data = {"jid": f"{sid}_h3", "verdict": verdict, "decision": "ship", "findings": findings}
+        if takes is None:
+            takes = [f"{sid}_h3.mp4"]
+        if takes:
+            data["takes"] = takes
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         t = time.time() - age
         os.utime(path, (t, t))
         return path
+
+    def write_manifest(self, sid, video=None):
+        """videos_manifest_ep04.json 的一条交付 take 记录，返回成片文件名。"""
+        name = video or f"{sid}_h3.mp4"
+        path = self.logs / "videos_manifest_ep04.json"
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        data[sid] = {"video": str(self.video / name), "video_sha256": f"sha_{sid}",
+                     "prompt_id": f"pid_{sid}"}
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return name
 
     def write_signoff(self, sections):
         """sections: [(sid, verdict_line, body)]，按出现顺序即 take 顺序。"""
@@ -253,6 +267,73 @@ class GateTests(unittest.TestCase):
         out = self.run_gate()
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn("但另有视频判读记录", out.stdout)
+
+
+# --- verdict JSON 必须绑定到交付 take，否则关键帧裁决会污染视频口径（F37） ---
+
+    def test_keyframe_verdict_cannot_clear_an_unsigned_video_shot(self):
+        """反向漏判：G3 关键帧候选判 PASS，被 G4 当成该镜视频 take 已过 → 假绿灯。"""
+        self.write_shotlist(["ep04_s016"])
+        self.make_take("ep04_s016")
+        rel = self.make_evidence("ep04_s016__kf.png")
+        self.write_verdict("ep04_s016", "PASS", [{"item": "胸印字形", "ok": True, "evidence": rel}],
+                           name="ep04_s016_regen2_verdict.json", takes=[])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("ep04_s016_regen2_verdict.json", out.stdout)
+        self.assertIn("关键帧", out.stdout)
+
+    def test_keyframe_verdict_cannot_override_a_signed_video_pass(self):
+        """正向误伤：已签字的视频 PASS 被更早落盘的关键帧 FAIL 盖掉 → ep03 s003/s008/s009 实测形态。"""
+        self.write_shotlist(["ep04_s003"])
+        self.make_take("ep04_s003")
+        rel = self.make_evidence("ep04_s003__win.png")
+        self.write_signoff([("ep04_s003", "PASS（take 3）", f"交付窗无硬切，见 {rel}")])
+        self.write_manifest("ep04_s003")
+        self.write_verdict("ep04_s003", "FAIL_FIX",
+                           [{"item": "胸印", "ok": False, "evidence": ""}],
+                           name="ep04_s003_fix6_verdict.json", takes=[])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("ep04_s003_fix6_verdict.json", out.stdout)
+        self.assertIn("不作为", out.stdout)
+
+    def test_verdict_bound_to_delivered_take_authorizes(self):
+        """绑定成立时 JSON 仍然是一等记录面：不能把修复做成「一律只认 md」。"""
+        self.write_shotlist(["ep04_s011"])
+        rel = self.make_evidence("ep04_s011__take.png")
+        self.write_manifest("ep04_s011")
+        self.write_verdict("ep04_s011", "PASS", [{"item": "手指数量", "ok": True, "evidence": rel}])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("verdict JSON 1 镜", out.stdout)
+
+    def test_verdict_for_a_superseded_take_does_not_block_the_delivered_one(self):
+        """manifest 已换到 regen3，旧的 regen2 FAIL 记录不得再把交付件判红。"""
+        self.write_shotlist(["ep04_s018"])
+        rel = self.make_evidence("ep04_s018__regen3.png")
+        self.write_manifest("ep04_s018", video="ep04_s018_regen3.mp4")
+        self.write_verdict("ep04_s018", "FAIL_REGEN", [{"item": "手", "ok": False, "evidence": ""}],
+                           name="ep04_s018_regen2_verdict.json", takes=["ep04_s018_regen2.mp4"],
+                           age=-300)
+        self.write_verdict("ep04_s018", "PASS", [{"item": "手", "ok": True, "evidence": rel}],
+                           name="ep04_s018_regen3_verdict.json", takes=["ep04_s018_regen3.mp4"])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("ep04_s018_regen2_verdict.json", out.stdout)
+
+    def test_manifest_prompt_id_counts_as_a_take_binding(self):
+        """机读记录常用 prompt_id 指代 take，不写文件名，也算绑定。"""
+        self.write_shotlist(["ep04_s024"])
+        rel = self.make_evidence("ep04_s024__pid.png")
+        self.write_manifest("ep04_s024")
+        path = self.logs / "ep04_s024_verdict.json"
+        path.write_text(json.dumps(
+            {"jid": "ep04_s024_h3", "verdict": "PASS", "decision": "ship", "prompt_id": "pid_ep04_s024",
+             "findings": [{"item": "疤", "ok": True, "evidence": rel}]}, ensure_ascii=False),
+            encoding="utf-8")
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
 
 
 if __name__ == "__main__":

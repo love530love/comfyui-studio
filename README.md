@@ -15,6 +15,19 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## G4 闸只认绑定到交付 take 的判读（0.5.16）
+
+给 ep03 补写 `G4_QC.md` 之后闸仍然阻断 3 镜：`最新 take 判 FAIL_FIX（ep03_s003_fix6_verdict.json）`。那份文件是 12-01 的**关键帧候选**裁决，跟视频 take 毫无关系——G3 和 G4 共用 `{jid, verdict, findings}` schema，`shot_key()` 把 `ep03_s003_fix6` 折成 `ep03_s003`，两路记录进同一组再按 mtime 取「最新」，于是落盘更晚的关键帧 FAIL 压过了已签字的视频 PASS（F37）。
+
+方向反过来才真要命：`_qc_batch_1201/` 里还有 `ep11_s011_regen2`、`ep12_s016_regen2`、`ep14_s017_regen1`、`ep16_s017_regen1` 这些 PASS / PASS_NOTE 的关键帧记录，只要该镜是 `video: true` 且没有更新的 JSON，闸会给一条**从未签过字**的视频镜发绿灯。可复现测试修复前就是 `exit 0`。实测盘上 64 份 verdict JSON 全是关键帧记录，**没有一份正文点名 mp4**。
+
+- 采信加绑定判据：verdict JSON 必须点名该镜的交付 take（`videos_manifest.json` / `videos_manifest_epNN.json` 里的 `video` 文件名、`video_sha256` 或 `prompt_id`）。该镜没有清单记录时退化为「点名了本镜任一成片」，两者都不满足即不进采信面。
+- 被剔除的记录逐条 WARN，写清是「没点名成片，疑为 G3 关键帧候选裁决」还是「点名的是废弃版本」，并汇总一条 `[note] N 份 verdict JSON 未绑定该镜交付 take，未采信`；md 记录恢复权威，mtime 只在绑定到交付 take 的记录之间排序。
+- `--json` 报告补 `unbound_verdicts`。
+- 判读规范同步补 F36：硬切是孤点，整片均匀条带（步长 ~14 帧）按概率漏掉八成以上的 1–2 帧跳变；量级贴阈值时比形状不比大小——峰/邻域均值比 ≥10 且持续 1–2 帧才是切镜，比值 <2 的长平台是运镜。`h3_cutdiff.py` 必须在**交付窗内**逐帧跑。
+- ep03 复跑：24 镜放行 24 / 阻断 0 / exit 0，4 份关键帧 JSON 全部转为 WARN；ep04 仍 24/24 exit 0。转录件 `04_video/ep03/G4_QC.md` 按 12-03 closeout + 逐帧复测写成，是转录不是新判定；ep03 依然不可发布（无音轨、ORDER-10 未解）。
+- 测试：`tests/test_g4_verdict_gate.py` 由 22 例增至 27 例（两个方向各一条，另三条守住「绑定成功的 JSON 仍然一等有效」，防止把修复做成「一律只认 md」）。本机 venv `Ran 168 … OK`。
+
 ## G4 闸学会认静帧交付的镜（0.5.15）
 
 `g4_verdict_gate.py` 原先只把「04_video 里有没有成片」当交付形态，于是 ep04 那 12 镜 `video: false` 的静帧镜整批被判成「尚未产出」：阻断 13 镜，真实阻断只有 1 镜（`ep04_s017`）。我把这个错误数字在 12-06 上午通报给了全队，产线状态被闸的缺陷污染了（F35）。

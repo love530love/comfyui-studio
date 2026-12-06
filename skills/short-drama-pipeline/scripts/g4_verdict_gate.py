@@ -13,6 +13,10 @@ F27（判 PASS 的窗口不等于交付窗口）与 F28（机检「测不出」�
   4. `video: false` 的镜按交付物判读，不看 04_video：canonical 静帧要在盘上，G3_QC.md 的逐镜判定
      要 PASS 且依据非空，依据里点名了证据文件就得能在盘上找到。实测 ep04 24 镜有 12 镜是静帧，
      按视频口径会被整批误判成「尚未产出」（F35）。
+  5. verdict JSON 只有**点名了该镜成片**才算视频 take 判读。G3 关键帧候选裁决用的是同一套
+     `{jid, verdict, findings}` schema，jid 折叠到镜号后两路撞进同一组：实测盘上 64 份 verdict
+     JSON 没有一份点名 mp4，于是旧的关键帧 FAIL 盖掉了 ep03 s003/s008/s009 已签字的视频 PASS，
+     反向一个关键帧 PASS 能把从未签核的视频镜直接放行（F37）。绑不上的记录只警告，不进采信面。
 
 Read-only：唯一的写出是 --json 报告。
 Exit codes: 0 全部放行 | 1 有阻断项 | 2 输入缺失。
@@ -41,6 +45,7 @@ SECTION_RE = re.compile(r"^##\s+(ep\d{2}_s\d{3})（[^）]*）\s*—+\s*(.+)$")
 G3_ROW_RE = re.compile(r"^\|\s*(s\d{3})\s*\|\s*([^|]+?)\s*\|\s*(.*?)\s*\|?\s*$")
 VERDICT_WORD_RE = re.compile(r"(PASS_NOTE|PASS|FAIL_REGEN|FAIL_FIX|FAIL)", re.I)
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
+TAKE_REF_RE = re.compile(r"(ep\d{2}_s\d{3}[A-Za-z0-9._-]*\.(?:mp4|mov|webm|mkv))", re.I)
 
 
 def shot_key(jid: str) -> str:
@@ -48,14 +53,52 @@ def shot_key(jid: str) -> str:
     return "_".join(parts[:2]) if len(parts) >= 2 else str(jid)
 
 
-def load_verdicts(root: Path, nn: str) -> dict[str, list[dict]]:
-    """按镜归组 verdict JSON，每组按 mtime 从新到旧。文件名不作判据，只认 schema。"""
-    by_shot: dict[str, list[dict]] = {}
-    if not root.exists():
-        return by_shot
-    for path in root.rglob(f"ep{nn}_s*.json"):
+def load_takes(project: Path, nn: str) -> dict[str, set[str]]:
+    """videos_manifest → {sid: 交付 take 的可绑标识}（成片名 / sha256 / prompt_id）。
+
+    ep 专属清单覆盖通用清单。没有清单时返回空表，绑定退化为「点名了本镜的任何成片」。
+    """
+    takes: dict[str, set[str]] = {}
+    for name in ("videos_manifest.json", f"videos_manifest_ep{nn}.json"):
+        path = project / "09_logs" / name
+        if not path.exists():
+            continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for key, entry in data.items():
+            sid = shot_key(str(key))
+            if not sid.startswith(f"ep{nn}_s") or not isinstance(entry, dict):
+                continue
+            ids = set()
+            for field in ("video", "video_sha256", "prompt_id"):
+                val = str(entry.get(field) or "").strip().lower()
+                if val:
+                    ids.add(Path(val).name if field == "video" else val)
+            if ids:
+                takes[sid] = ids
+    return takes
+
+
+def load_verdicts(root: Path, nn: str,
+                  takes: dict[str, set[str]]) -> tuple[dict[str, list[dict]], dict[str, list[str]]]:
+    """按镜归组可采信的 verdict JSON（每组 mtime 新到旧），外加被剔除记录的说明。
+
+    schema 一样不等于口径一样：G3 关键帧候选裁决和 G4 视频 take 裁决共用 `{jid, verdict,
+    findings}`，jid 折叠到镜号后两路撞进同一组（F37）。所以采信只看记录有没有点名交付 take
+    （videos_manifest 里的成片名 / sha256 / prompt_id），mtime 只在绑上的记录之间排序。
+    """
+    by_shot: dict[str, list[dict]] = {}
+    ignored: dict[str, list[str]] = {}
+    if not root.exists():
+        return by_shot, ignored
+    for path in root.rglob(f"ep{nn}_s*.json"):
+        try:
+            raw = path.read_text(encoding="utf-8")
+            data = json.loads(raw)
         except (OSError, json.JSONDecodeError):
             continue
         if not isinstance(data, dict) or not {"jid", "verdict", "findings"} <= data.keys():
@@ -63,12 +106,25 @@ def load_verdicts(root: Path, nn: str) -> dict[str, list[dict]]:
         key = shot_key(data["jid"])
         if not key.startswith(f"ep{nn}_s"):
             continue
-        data["_path"] = path
-        data["_mtime"] = path.stat().st_mtime
-        by_shot.setdefault(key, []).append(data)
+        text = raw.lower()
+        ids = takes.get(key) or set()
+        named = {tok for tok in TAKE_REF_RE.findall(text)
+                 if Path(tok).stem == key or Path(tok).stem.startswith(f"{key}_")}
+        if named & ids or {i for i in ids if i in text} or (not ids and named):
+            data["_path"] = path
+            data["_mtime"] = path.stat().st_mtime
+            by_shot.setdefault(key, []).append(data)
+            continue
+        if named and ids:
+            why = f"点名的是 {'、'.join(sorted(named))}，非交付 take"
+        else:
+            why = ("没点名本镜任何成片，疑为 G3 关键帧候选裁决"
+                   + ("" if ids else "，且该镜不在 videos_manifest 里，无从核对交付版本"))
+        ignored.setdefault(key, []).append(
+            f"{key}: {path.name} 判 {data.get('verdict')!r} {why}，不作为 G4 视频判读依据")
     for rows in by_shot.values():
         rows.sort(key=lambda r: r["_mtime"], reverse=True)
-    return by_shot
+    return by_shot, ignored
 
 
 def normalize_verdict(value) -> str:
@@ -285,7 +341,7 @@ def main() -> int:
     data = yaml.safe_load(shotlist.read_text(encoding="utf-8"))
     shots = [s for scene in data.get("scenes", []) for s in scene.get("shots", [])]
     n_still = sum(1 for s in shots if not s.get("video", True))
-    by_shot = load_verdicts(verdict_root, nn)
+    by_shot, unbound = load_verdicts(verdict_root, nn, load_takes(project, nn))
     by_md = parse_signoff(signoff)
     by_g3 = parse_g3_stills(g3_signoff, nn)
     if not signoff.exists() and not by_shot:
@@ -302,6 +358,7 @@ def main() -> int:
         if not sid:
             continue
         rows = by_shot.get(sid)
+        dropped = unbound.get(sid, [])
         if not shot.get("video", True):
             e, w = check_still(sid, shot, project, by_g3, roots)
             if sid in by_g3:
@@ -324,9 +381,10 @@ def main() -> int:
                 errors.append(f"{sid}: 有成片（{takes[0].name}）但无判读记录 → 该镜未签核")
             else:
                 errors.append(f"{sid}: 无判读记录且 {video_root.name} 下无该镜成片 → 尚未产出")
+            warnings += dropped
             continue
         errors += e
-        warnings += w
+        warnings += w + dropped
         if not e:
             cleared.append(sid)
 
@@ -335,6 +393,9 @@ def main() -> int:
           f"verdict JSON {sum(1 for v in sources.values() if v == 'verdict_json')} 镜 / "
           f"G4_QC.md {sum(1 for v in sources.values() if v == 'g4_qc_md')} 镜 / "
           f"G3_QC.md {sum(1 for v in sources.values() if v == 'g3_qc_md')} 镜")
+    n_unbound = sum(len(v) for k, v in unbound.items() if k in {str(s.get("id", "")) for s in shots})
+    if n_unbound:
+        print(f"[note] {n_unbound} 份 verdict JSON 未绑定该镜交付 take，未采信（F37，逐条见 WARN）")
     for e in errors:
         print(f"  ERROR {e}")
     for w in warnings[:12]:
@@ -345,7 +406,8 @@ def main() -> int:
             {"episode": nn, "shotlist": str(shotlist), "verdict_root": str(verdict_root),
              "signoff": str(signoff), "g3_signoff": str(g3_signoff),
              "shots": len(shots), "still_shots": n_still, "cleared": cleared,
-             "sources": sources, "errors": errors, "warnings": warnings},
+             "sources": sources, "unbound_verdicts": unbound,
+             "errors": errors, "warnings": warnings},
             ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[json] {args.json}")
 
