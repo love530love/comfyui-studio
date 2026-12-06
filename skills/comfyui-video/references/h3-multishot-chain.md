@@ -52,18 +52,22 @@ assert len([b for b in re.split(r"(?m)^---\s*$", script) if b.strip()]) == expec
 
 ## 实测成本与显存（本机 3090 24GB，v0.47.3）
 
-2026-12-06 的 P1 探针，768×1344、141 帧/块、euler+beta、14 步、无 LoRA：
+2026-12-06 的 P1 探针，768×1344、141 帧/块、euler+beta、14 步、无 LoRA。结论先说：**本机链式不成立，第二块的每步成本是单块的 30–40 倍**，接缝质量因此没有测到（详见 `short-drama-pipeline/references/failure-modes.md` F34）。
 
 - 冷启动单块：`Prompt executed in 00:24:59`，141 帧 ≈ 10.6 s/帧。
-- 链式块 1：提交 11:40:39 → `shot 1/3 saved` 12:03:32（22m53s，含 TE 25.9GB staging 与双 VAE 解码）。
-- 链式块 2 起，TE 需要重新换入换出：`12:03:32 shot 2/3` → `12:09:47 TE evicted; 7.1 GB free for the DiT`。同一行在块 1 是 `20.9 GB free`——**差值来自同卡驻留进程**（`llama-server`、桌面端 ChatGPT 等），不是模型变了。
-- 对照：单镜 turbo 4 步 124 帧 = 14:12。链式 14 步每帧成本约 3 倍。
+- 链式块 1：提交 11:40:39 → `shot 1/3 saved` 12:03:32（22m53s，含 TE 25.9GB staging 与双 VAE 解码）；采样段 11:31 = **49.4 s/it**，起步 `TE evicted; 20.9 GB free for the DiT`。
+- 链式块 2：12:09:47 同一条日志只剩 `TE evicted; 7.1 GB free for the DiT`，此后 1/14 用时 26:51、2/14 累计 1:07:49，tqdm 自报 1611→2189 s/it、剩余 6–7 小时。**头部只剩四分之一是块间状态没释放**，不是外来进程：`llama-server`(04:00 起) 与桌面 ChatGPT(03:27 起) 在块 1 读 20.9 GB 时同样在场，11:40–12:10 窗口只新增了 chrome/WorkBuddy 子进程。`[H3AutoReserve] raising the reserve 16.9 -> 19.0 GB` 只在块 1 打印过一次，块 2 没有重新适配。
+- 13:12 `/interrupt` → `Processing interrupted` → `Prompt executed in 01:37:15`（13:17:55）；随后 13:17:45–53 系统日志 12 条 `nvlddmkm` Event ID 13，`main.py` 无 Python 异常地退出，看门狗 13:19:21 重新拉起。盘上只留下 `shot_00002_.mp4`（块 1）。
+- 对照：单镜 turbo 4 步 124 帧 = 14:12。所以对本机的正确比较不是「链式 3 块 ≈ 3×单块」，而是「块 1 ≈ 单块，块 ≥2 起 ≈ 15–20× 单块」。
+- 对照实证（零额外成本）：链式块 1 与同 seed 的单块探针逐帧比，192×336 灰度平均绝对差 **0.000**（141/141 帧，`shot_00001_.mp4` vs `shot_00002_.mp4`）。也就是说脚本里多写块 2/块 3 **完全不改变块 1 的一个像素**——链式的全部收益只可能落在块 ≥2 的条件上下文里，而那一块在本机贵 15–20 倍并紧跟一轮驱动报错。任何「链式更连贯」的断言都必须拿块 ≥2 的接缝量测来付账，拿块 1 的画质不算。
 
 判据与红线：
 
-- 跑前关掉占卡程序；空卡时 `TE evicted; 20+ GB free for the DiT` 才算正常起步条件。
-- `TdrDelay=60` 必须已在位（见 comfyui-studio 运行手册），否则长块采样容易撞蓝屏。
-- 提交后不要靠重复提交确认存活：用 `--attach <prompt_id>` 只跟随，不重发。跟随者**无法知道提交时刻**，`wall_seconds` 只是观测尾段，真值得从日志的 `got prompt` 与 `Prompt executed` 两行相减。
+- 出片一律走每镜独立提交 + 尾帧接力；链式只作为实验路线，且**默认不排产**。
+- 起步头部不够就别提交：空卡时 `TE evicted; 20+ GB free for the DiT` 才是正常起步条件。
+- 第二块的 `free for the DiT` 在采样开始前就打印，盯它而不是盯步速：低于 10 GB 立即中断（本例一步 2000+ s，等一步跑完才发现就是半小时白烧）。
+- `TdrDelay=60` 必须已在位（见 comfyui-studio 运行手册），否则长块采样容易撞蓝屏；本轮的 `nvlddmkm` 报错簇说明顶格长链连「干净退出」都不保证。
+- 提交后不要靠重复提交确认存活：用 `--attach <prompt_id>` 只跟随，不重发。跟随者**无法知道提交时刻**，`wall_seconds` 只是观测尾段，真值得从日志的 `got prompt` 与 `Prompt executed` 两行相减。跟随者自己也可能是死的那一个——2026-12-06 的提交型跟随者在块 2 期间因一次 120 s 轮询超时崩掉，没写出记录；`call()` 已改成超时重试 4 次。
 - 主机内存：六块上采样链的 RAM 路径峰值可达 ~21GB（`h3_stream_master.py` 文档，issue #13）。长链用流式合成，或分块落盘后再拼。
 
 ## 链后处理

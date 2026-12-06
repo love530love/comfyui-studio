@@ -261,7 +261,8 @@ def spec_checks(video: dict | None, audio: dict | None, profile: dict, duration:
                         source=profile["source"]["color"]))
 
     if audio is None:
-        checks.append(check("audio_stream", "SKIP", None, "present", "no audio stream; loudness/silence skipped"))
+        checks.append(check("audio_stream", "FAIL", None, "present",
+                            "no audio stream: a silent master is not deliverable"))
         return checks
 
     codec = audio.get("codec_name")

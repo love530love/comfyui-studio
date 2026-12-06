@@ -117,9 +117,9 @@ class SpecCheckTests(unittest.TestCase):
                                          self.audio(), delivery_qc.PROFILES["house_vertical"], 80.0)
         self.assertEqual(self.statuses(checks)["color_tags"], "WARN")
 
-    def test_missing_audio_skips(self):
+    def test_missing_audio_fails(self):
         checks = delivery_qc.spec_checks(self.video(), None, delivery_qc.PROFILES["house_vertical"], 80.0)
-        self.assertEqual(self.statuses(checks)["audio_stream"], "SKIP")
+        self.assertEqual(self.statuses(checks)["audio_stream"], "FAIL")
 
 
 @unittest.skipUnless(FFMPEG and FFPROBE, "ffmpeg/ffprobe not on PATH")
