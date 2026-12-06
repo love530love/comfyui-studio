@@ -15,6 +15,17 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## H3 会换一个取景重画，而两条机位尺子全都看不见（0.5.20）
+
+ep05 s007 的 G3 关键帧是柜台全景，成片是中近景。`h3_cutdiff.py` 读 `ok`（使用段最大 2.21，无 >20 尖峰），`h3_camera_lock.py` 读 `locked`（scale 0.9995–1.0012、rot ≤0.03°）——两条尺子都只比**成片帧之间**，镜内自洽就能过关，而"渲染第一步就换了景别"这件事在它们的定义之外。补上第三种参照（关键帧↔成片）后同批 14 镜的读数分成三簇：10 镜 scale 0.989–1.009（kept）、s005 从 n2 的 1.0001 单调拉到 n84 的 1.0779（镜内推镜）、s007 恒定在 1.646–1.696（一次性重新取景）。
+
+- 新工具 `h3_frame_match.py`：ORB+RANSAC 相似变换按布局取 `04_video/epNN/<shot>_h3.mp4 → 03_keyframes/epNN/<shot>.png`（找不到就 `unmeasured`，不 glob 猜关键帧），输出 scale/dx/dy/rot/内点与非 kept 探针的并排对照图。`--min-inliers 100` 与 `--min-kept 2` 是诚实闸：s007 只有 23–58 个内点，于是报 `unmeasured` 而不是 `reframed`——重新取景是对照图上看得见的事实，薄拟合不是它的证据，而两种结局都拿不到 `kept`，门禁效果相同。
+- 中途自己踩到的坑：第一版按"跨度是否超阈值"判恒定，s005 的 1.0001→1.0779 跨度只有 0.078 < 0.10，于是在同一行里一边判 `reframed` 一边打印"与关键帧同取景，无运镜"。改成按**偏差出现在第几帧**区分——起点就偏 = 重新取景，n2 正确、后段偏 = 运镜/漂移——并把结论一律从逐帧 verdict 推导，不再让跨度自己生成说法。s005 的斜率同时被 `h3_camera_lock.py` 的 1.0777 独立复核（一个比关键帧、一个比前一帧）。
+- 同批入册 F45/F46/F47/F48（库 48 条）。F45：ffmpeg 在 WAV 头写 `LIST/INFO` 注释块，`data` 段从偏移 10576 起，旧脚本 `[44:]` 把注释当 PCM，RMS 虚高约 55×（0.18238 vs 0.00340）；F46：手测 `-ar 16000 -ac 1` 与原生解码差 peak 23%，而旧日志不记参数，事后无从比较——`short_shot_kit.py audio` 固定原生解码并把 `32000Hz/2ch` 打进每一行。F48：道具上的文字要按"是否留给后期"分级，s003 的模糊笔画是 plan 要求的（达标），s007 的成行印刷堵死后期叠加（不达标），同一条 `visible_text=[]` 严格度不同。
+- 另两个新工具：`gpu_preflight.py` 把"卡被别的 App 占着"从 40 分钟超时失败变成提交前一个非零退出码（ep05 有 4 镜因此白丢，75 take 的历史占用是 23783–24131 MiB / 24576）；`h3_mark_side.py` 把"鼻尖朝画左 ⇒ 镜头见左颊"这条实测镜像律变成 plan 检查，未声明朝向判 MS-02 阻断而不是给默认值。
+- 测试先行：`tests/test_h3_frame_match.py` 15 条，含 s007（薄拟合不许解释）与 s005（斜率不许叫静止）两个真实反例；改前 `AttributeError: module has no attribute 'shot_verdict'` 与 `TypeError: spread_note() takes 2 positional arguments but 3 were given`。本机 `Ran 219 tests … OK`（0.5.19 是 171）。
+- G4 判读顺序从两步变三步（cutdiff → camera_lock → frame_match），验收清单加了开渲前显存闸与音轨口径两条，SKILL 的失败模式索引改 F01–F48。
+
 ## 机位判据自己会撒谎：close 镜头的 NOT LOCKED 是主体运动（0.5.19）
 
 ep05 首轮 G4 用现成机检跑两条已渲镜头，`h3_cutdiff.py` 两条都 `ok`（无 >20 尖峰，排除硬切），`h3_camera_lock.py` 却把 `ep05_s020` 判成 `NOT LOCKED`：3/8 采样越界，scale 0.966–1.038、|rot| 到 4.04°、|dx| 到 32、|dy| 到 37。这条结论的直接代价是一次 233s 满显存重渲。

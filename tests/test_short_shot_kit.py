@@ -217,5 +217,114 @@ class ResolveLayersTests(unittest.TestCase):
         self.assertEqual(layers[0]["opacity"], 1.0)
 
 
+class AudioTests(unittest.TestCase):
+    """F45: ffmpeg writes a LIST/INFO chunk before `data`, so a fixed 44-byte skip reads
+    the comment as PCM. Every case here is measured against a hand-built sine."""
+
+    @staticmethod
+    def _pcm(seconds, amp, rate=8000, freq=440.0, silent_from=None):
+        import math
+        import struct
+        out = bytearray()
+        for i in range(int(rate * seconds)):
+            if silent_from is not None and i >= int(rate * silent_from):
+                out += struct.pack("<h", 0)
+            else:
+                out += struct.pack("<h", int(32767 * amp * math.sin(2 * math.pi * freq * i / rate)))
+        return bytes(out)
+
+    @classmethod
+    def _wav(cls, tmp, name, pcm, comment=None):
+        import struct
+
+        fmt = struct.pack("<HHIIHH", 1, 1, 8000, 16000, 2, 16)
+        chunks = b"fmt " + struct.pack("<I", len(fmt)) + fmt
+        if comment is not None:
+            if len(comment) % 2:
+                comment += b"\x00"
+            body = b"INFO" + b"ICMT" + struct.pack("<I", len(comment)) + comment
+            chunks += b"LIST" + struct.pack("<I", len(body)) + body
+        chunks += b"data" + struct.pack("<I", len(pcm)) + pcm
+        path = Path(tmp) / name
+        path.write_bytes(b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks)
+        return path
+
+    def test_plain_wav_reports_the_real_rms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._wav(tmp, "plain.wav", self._pcm(1.0, 0.25))
+            stats = kit.wav_stats(path)
+        self.assertAlmostEqual(stats["rms"], 0.25 / 2 ** 0.5, delta=0.002)
+        self.assertAlmostEqual(stats["peak"], 0.25, delta=0.002)
+        self.assertAlmostEqual(stats["duration_s"], 1.0, delta=0.01)
+
+    def test_info_chunk_does_not_inflate_rms(self):
+        # The exact bug (F45): a comment block ahead of `data` read as PCM swamps a quiet track.
+        # Measured on 09_logs/_s018_qc/metrics.json — 0.18238 reported for a 0.00333 track.
+        from array import array
+
+        pcm = self._pcm(1.0, 0.004)
+        comment = b"major_brand Lavf61.7.100ISFT Lavf61.7.100" * 8
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._wav(tmp, "b.wav", pcm, comment=comment)
+            stats = kit.wav_stats(path)
+            raw = path.read_bytes()[44:]
+            naive = array("h")
+            naive.frombytes(raw[: (len(raw) // 2) * 2])
+            naive_rms = (sum(v * v for v in naive) / len(naive)) ** 0.5 / 32768.0
+        self.assertLess(stats["rms"], 0.005)
+        self.assertGreater(naive_rms / stats["rms"], 10)
+
+    def test_silence_is_not_loud(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._wav(tmp, "quiet.wav", self._pcm(2.0, 0.001))
+            stats = kit.wav_stats(path, loud=0.05)
+        self.assertLess(stats["rms"], 0.05)
+        self.assertEqual(stats["loud_segments"], [])
+
+    def test_loud_tail_is_reported_as_a_segment(self):
+        pcm = self._pcm(2.0, 0.4)
+        with tempfile.TemporaryDirectory() as tmp:
+            stats = kit.wav_stats(self._wav(tmp, "loud.wav", pcm), loud=0.05)
+        self.assertTrue(stats["loud_segments"])
+        self.assertLess(stats["loud_segments"][0][0], 0.2)
+        self.assertGreater(stats["loud_segments"][-1][1], 1.5)
+
+    def test_loud_segment_closes_when_the_track_goes_quiet(self):
+        pcm = self._pcm(2.0, 0.4, silent_from=0.6)
+        with tempfile.TemporaryDirectory() as tmp:
+            stats = kit.wav_stats(self._wav(tmp, "burst.wav", pcm), loud=0.05)
+        self.assertEqual(len(stats["loud_segments"]), 1)
+        self.assertLess(stats["loud_segments"][0][0], 0.2)
+        self.assertLess(stats["loud_segments"][0][1], 0.9)
+
+    def test_non_wave_file_raises_instead_of_reporting_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.wav"
+            path.write_bytes(b"not a wave file at all, definitely longer than forty-four bytes")
+            with self.assertRaises(kit.AudioError):
+                kit.wav_stats(path)
+
+    def test_row_line_names_the_decode_format(self):
+        # F46: a hand-extracted 16 kHz mono track and a native 32 kHz stereo decode of the same mp4
+        # give different numbers (s004 peak 0.66818 vs 0.87384). The log has to name which one it is.
+        row = {"shot": "ep05_s004", "rms": 0.01572, "peak": 0.87384, "duration_s": 5.152,
+               "rate": 32000, "channels": 2, "loud_segments": [[0.7, 0.75]]}
+        line = kit.format_audio_row(row)
+        self.assertIn("32000Hz/2ch", line)
+        self.assertIn("rms=0.01572", line)
+        self.assertIn("peak=0.87384", line)
+        self.assertIn("[0.7, 0.75]", line)
+
+    def test_quiet_row_line_reports_no_loud_segments(self):
+        row = {"shot": "ep05_s018", "rms": 0.0034, "peak": 0.01797, "duration_s": 5.152,
+               "rate": 32000, "channels": 2, "loud_segments": []}
+        self.assertTrue(kit.format_audio_row(row).endswith("loud=none"))
+
+    def test_missing_video_row_is_marked_not_silence(self):
+        line = kit.format_audio_row({"shot": "ep05_s001", "error": "成片缺失 x.mp4"})
+        self.assertIn("ep05_s001", line)
+        self.assertNotIn("rms=", line)
+
+
 if __name__ == "__main__":
     unittest.main()

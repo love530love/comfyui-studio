@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import wave
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -70,6 +71,96 @@ def probe_duration(path: Path) -> float | None:
         return round(float(json.loads(result.stdout.decode("utf-8", errors="replace"))["format"]["duration"]), 3)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
         return None
+
+
+class AudioError(RuntimeError):
+    pass
+
+
+def wav_stats(path: Path, loud: float = 0.05, window_ms: int = 50) -> dict:
+    """RMS, peak and loud windows of a PCM WAV, read through `wave`.
+
+    F45: ffmpeg writes a LIST/INFO chunk before `data`, so `read_bytes()[44:]` parses the comment block as
+    samples and inflates RMS about 55x (measured 2026-12-06 on 09_logs/_s018_qc/metrics.json: 0.18238
+    reported for a track whose true RMS is 0.00333). `wave` skips the chunk, so the header layout stops
+    mattering. A file that is not parsable WAV raises instead of reporting silence.
+    """
+    from array import array
+
+    try:
+        with wave.open(str(path), "rb") as handle:
+            rate, width, channels, count = (handle.getframerate(), handle.getsampwidth(),
+                                            handle.getnchannels(), handle.getnframes())
+            raw = handle.readframes(count)
+    except (wave.Error, EOFError) as exc:
+        raise AudioError(f"{path}: 不是可解析的 WAV（{exc}）") from exc
+    if width != 2:
+        raise AudioError(f"{path}: 只支持 16-bit PCM，这是 {width * 8}-bit")
+    samples = array("h")
+    samples.frombytes(raw[: (len(raw) // 2) * 2])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    if not len(samples):
+        raise AudioError(f"{path}: data 段为空")
+    scale = 32768.0
+    rms = (sum(v * v for v in samples) / len(samples)) ** 0.5 / scale
+    peak = max(abs(min(samples)), abs(max(samples))) / scale
+    step = max(1, int(rate * window_ms / 1000) * channels)
+    segments, open_at = [], None
+    for start in range(0, len(samples), step):
+        block = samples[start:start + step]
+        value = (sum(v * v for v in block) / len(block)) ** 0.5 / scale
+        if value >= loud and open_at is None:
+            open_at = start / channels / rate
+        elif value < loud and open_at is not None:
+            segments.append([round(open_at, 2), round(start / channels / rate, 2)])
+            open_at = None
+    if open_at is not None:
+        segments.append([round(open_at, 2), round(len(samples) / channels / rate, 2)])
+    return {"file": str(path), "rate": rate, "channels": channels,
+            "duration_s": round(len(samples) / channels / rate, 3), "rms": round(rms, 5),
+            "peak": round(peak, 5), "loud_threshold": loud, "loud_segments": segments}
+
+
+def format_audio_row(row: dict) -> str:
+    """One QC line, naming the decode format the numbers came from.
+
+    F46: rms and peak belong to a sample rate and channel count. The same mp4 measured as 16 kHz mono
+    downmix and as a native 32 kHz stereo decode gives s004 peak 0.66818 vs 0.87384, so a figure without
+    its口径 is not comparable to a previous run.
+    """
+    if "error" in row:
+        return f"{row.get('shot', '?')}: ERROR {row['error']}"
+    return (f"{row['shot']}: rms={row['rms']:.5f} peak={row['peak']:.5f} {row['duration_s']}s "
+            f"{row['rate']}Hz/{row['channels']}ch loud={row['loud_segments'] or 'none'}")
+
+
+def cmd_audio(args) -> int:
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    rows = []
+    for sid in sorted(manifest):
+        if args.only and sid not in {x.strip() for x in args.only.split(",")}:
+            continue
+        video = Path(manifest[sid].get("video") or "")
+        if not video.exists():
+            rows.append({"shot": sid, "error": f"成片缺失 {video}"})
+            continue
+        out = Path(args.wav_dir) / f"{sid}_audio.wav" if args.wav_dir else video.with_suffix(".wav")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        run(["ffmpeg", "-y", "-nostdin", "-loglevel", "error", "-i", str(video), "-vn",
+             "-acodec", "pcm_s16le", str(out)])
+        row = wav_stats(out, loud=args.loud)
+        row["shot"] = sid
+        row["video"] = str(video)
+        rows.append(row)
+        print(format_audio_row(row))
+    report = {"schema": SCHEMA_QC, "tool": "wav_stats",
+              "decode": "ffmpeg -vn -acodec pcm_s16le, native rate/channels (no -ar, no -ac)",
+              "rows": rows}
+    if args.out:
+        write_json(Path(args.out), report)
+        print(f"report -> {args.out}")
+    return 0
 
 
 def state_diff(before: dict, after: dict) -> dict:
@@ -702,6 +793,14 @@ def main() -> int:
     p.add_argument("--video-dir")
     p.add_argument("--out")
     p.set_defaults(func=cmd_qc)
+
+    p = sub.add_parser("audio", help="逐 take 真实 RMS/峰值/响声段（wave 解析，见 F45）")
+    p.add_argument("--manifest", required=True)
+    p.add_argument("--only", default="")
+    p.add_argument("--loud", type=float, default=0.05)
+    p.add_argument("--wav-dir")
+    p.add_argument("--out")
+    p.set_defaults(func=cmd_audio)
 
     p = sub.add_parser("pace", help="节奏审计与裁剪建议")
     p.add_argument("--timeline", required=True)

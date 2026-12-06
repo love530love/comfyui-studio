@@ -9,7 +9,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
-接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F37）。
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F48）。
 
 ## 目录契约
 
@@ -140,7 +140,14 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
 - 可见文字收敛为 canonical 串（如 `#037`），由 `visible_text` 逐镜声明；空列表才允许写 `no readable text anywhere in frame`，二者并存被 DD-13 拦下。
 - 末拍 `end_s` 必须 < `trim_seconds` ≤ `length_frames/24`（默认 124 帧 ≈ 5.167s），关键动作落在裁切尾巴里等于没拍（DD-15）。
 - G4 提交闸：手写 prompt 不得直接提交 H3，G4 批次一律经 `h3_prompt6.py` 编译（ep03 regen8 手写 prompt 重犯 F20 否定枚举的反例）。
-- 不对称标记按可见侧裁剪：人物侧脸朝画右时可见的是他右颊，解剖左颊的疤整句删除，也不写 "missing scar"（F22）。
+- 不对称标记按可见侧裁剪：人物侧脸朝画右时可见的是他右颊，解剖左颊的疤整句删除，也不写 "missing scar"（F22）。用 `h3_mark_side.py` 把朝向翻成两条派生断言（镜头看到哪侧、该侧该有标记还是该干净）：
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_mark_side.py \
+  <project_root>/01_series/continuity/prompt6_plans/ep05_s016.yaml --json <project_root>/09_logs/mark_side_ep05.json
+```
+
+  ep05 十个已交付关键帧实测（`09_logs/_qc_ep05_g4/ep05_scar_side_sheet.png`）：鼻尖朝画左 ⇒ 镜头见左颊（s004、s009 都渲对了）；朝画右 ⇒ 见右颊（s016/s018/s020 把疤画在朝向镜头的那颊，三次重渲都是措辞 bug）。未声明朝向的镜判 **MS-02 阻断**，不给默认值——两种默认都会把标记落在错颊。锚点写死解剖侧而关键帧落在可见侧时，覆盖句写在 plan 的 `features:`，不改锚点（F44）。
 - **plan 文本与 canonical 帧同源同验**：写/改 plan 的固定顺序是 ①先算 canonical 的 sha ②原生分辨率看 canonical 本体（不是候选帧、不是缩略瓦片）③句子只描述第 ② 步看到的东西。sha 绑 A 帧、句子写 B 帧时编译器与哈希校验全都绿灯（ep04 s013 实例）；要按候选帧写词，就先晋升再改词。数量词与"无物"断言最容易失真（灯管条数要数、"nothing in the foreground" 得看底角）。
 - 折叠态用厚度表达，不赌折痕：层叠纸口（一摞的切口）可画，折起的棱不可画（ep04 s011/s018 共 7 take × 2 引擎 × 7 策略全灭，F24）；同类验收项直接改判据，折纸语义交给 sfx。
 
@@ -154,6 +161,19 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
 2. **G2 分级**：分镜阶段给每镜标 `h3_feasibility`——A 表演镜（单人表情/环境/情绪）直渲，预算 2 takes；B 复合交互镜（手-物交互、多人正面大脸同框、狭窄空间调度）设计即按确定性路线，或预算 3 takes 且第 2 次失败即降级；C 文字/屏 UI 镜不进 H3 表演生成，走空白载体 + 后期叠层。新场景首镜先行通过后才成批渲（场景探路）。
 
 分级与处置依据 `references/failure-modes.md`（F19 幽灵脸、F20 否定枚举召景、F21 烧录字幕、F22 侧脸标记镜像、F23 细标记漏判）。
+
+## 开渲前置：显存闸（ep05 起强制）
+
+H3 吃满这张卡：75 个历史 take 的采样总占用落在 23783–24131 MiB（设备 24576），且每个 take 提交前都接近 900 MiB 空闲。别的进程不能与它共存——ep05 有 4 镜（s001/s003/s007/s008）因另一个 App 的模型服务占卡，让驱动在 `wait(prompt_id, 2400)` 上白等 40 分钟后失败，且不报占用者。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/gpu_preflight.py \
+  --need-mib 23000 --json <project_root>/09_logs/gpu_preflight.json
+```
+
+- 只回答一个问题：此刻是否有 `need + headroom` 空闲。`go` 退出码 0、`refuse` 1、`unknown` **2**——nvidia-smi 不可用或返回不可信时绝不绿灯（把静默零当"空闲"就会把渲染投进占用的卡）。
+- 在 ComfyUI 空闲时跑；若上一 take 的权重还驻留，读数含它，判 `refuse` 就去清卡或等待，**不要**下调 `--need-mib` 凑过。
+- 占用者只列 pid，不报每进程字节：本机 compute-app 行的 used_memory 恒为 `[N/A]`，诚实信号是空闲量 + 谁还持有 context。`go` 且有 holder 仍然是 `go`，pid 列表用于失败后点名。
 
 ## G4 判读顺序（硬切先于相机锁定）
 
@@ -181,6 +201,18 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - **三种结局，不是两种**：`locked`/`anchor_locked` 退出码 0、`not_locked` 退出码 1、`unmeasured` **也退出码 1**。后者是 0.5.11 加的诚实态：所选角模板灰度标准差 < `--anchor-texture`（3.0）、可比采样 < `--min-rows`（2）、或解码缺帧时，脚本拒绝说「锁了」。理由可复现——纯色视频在锚点路线打印八行 `dx=+0 dy=+0 conf=1.000` 并判 locked，那是平板块自相关恒满分，测到了零。ep04 最平板的真实角块 std 8.59（s021 br），门槛 3.0 不会噤掉真镜头；`unmeasured` 不等于机位动了，要定性就换 cutdiff 或人工抽帧。
 - **本脚本不判「推镜还是硬切」**，只报越界帧与幅度。实测反证（`09_logs/anchor_spread_ep04.txt`）：静态 s012 角块置信度波动 0.002、硬切 s017 0.054、**单调推镜 s021 0.102**、硬切 s013 0.337——推镜比硬切波动更大，排序是反的，能分开的只有 cutdiff。推镜按 `PASS(注)` 接受（s021），硬切才是要重做的缺陷。
 - trim-only 处置后要用 `--trim` 复跑一遍新窗口：s017 按批准的 2.0s 复跑即 `anchor_locked`、退出码 0，而 manifest 还记着 3.0 时会看见 n51 的切。
+
+取景对照是第三步（F47）：`h3_cutdiff.py` 与 `h3_camera_lock.py` 都只比**成片帧之间**，所以 H3「换一个景别重画、镜内稳如三脚架」会一路绿灯——ep05 s007 的关键帧是柜台全景、成片是中近景（scale 1.696），cutdiff 读 `ok`、camera_lock 读 `locked`。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_frame_match.py \
+  <project_root>/04_video/ep05/*.mp4 --at 2,30,60,84 --json <project_root>/09_logs/frame_match_ep05.json
+```
+
+- 关键帧按布局推导 `04_video/epNN/<shot>_h3.mp4 → 03_keyframes/epNN/<shot>.png`，找不到就报 `unmeasured` 并说明路径，**不做 glob 猜测**——拿错关键帧比不量更坏。
+- 阈值与 camera_lock 同源（`--max-scale-dev 0.05`、`--max-rot-dev 1.0`），另加 `--min-inliers 100`：薄拟合（s007 只有 23–58 内点）既不许说"动了"也不许说"没动"，报 `unmeasured`。`--min-kept 2` 沿用同一理由——单帧没有离散度。
+- 两种形状按偏差出现在第几帧区分，不按跨度阈值：起点即偏离（s007 1.6965→1.6755，恒定）= 一次性重新取景；n2 同景别、后段偏离（s005 1.0001→1.0779）= 镜内推镜/漂移，与 camera_lock 的 1.0777 互为独立复核。只看跨度会把 s005 误报成静止。
+- **G4 的 PASS 必须带 `kept`**；`reframed` 要区分授权运镜（`PASS(注)`）与未授权换景（重签 G3 或改 prompt 锁取景），`unmeasured` 必须在 G4_QC 写明为什么测不出（内点不足 / 关键帧缺失）。非 kept 的探针自动输出 `<shot>_kf_vs_n<帧>.png` 并排对照图作为人眼证据。
 
 - 裁图判读只用 `h3_seq_crop.py`（单趟顺序解码），**禁止 `cap.set(CAP_PROP_POS_FRAMES)` 定点 seek**——seek 与顺序解码不同源，会给错位帧甚至假帧。**先 `--grid` 出原生整帧 + 每 96px 数字标签，从图上读框**，再 `--box` 裁；凭缩略图目测坐标会裁到墙面和手肘（ep04 s018 连错两次，两次都足以给出自信的错误结论）。
 
@@ -225,7 +257,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 
 ## 短镜头成套与断点续做（ep03 起强制）
 
-生成模型对长镜头、多元素和画面文字的一致性不可靠，成片按 3–5 秒短镜头拼装，一致性靠契约与接力锁住。`short_shot_kit.py` 提供五个子命令，规则、schema 与已知限制见 `references/short-shot-kit.md`：
+生成模型对长镜头、多元素和画面文字的一致性不可靠，成片按 3–5 秒短镜头拼装，一致性靠契约与接力锁住。`short_shot_kit.py` 提供六个子命令，规则、schema 与已知限制见 `references/short-shot-kit.md`：
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/short_shot_kit.py \
@@ -236,6 +268,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - `handoff`：抽最新导出件尾帧存 `01_series/continuity/handoff/epNN_tail.png`，记录时长/哈希/`end_state`；下一集从该尾帧与状态起跑，断点续做不重放全剧。
 - `text`：透明 PNG 按四边形透视合成，分段四边形跟随慢速运镜；单次 ffmpeg 叠全部层、音频直拷，**必须**给输出 `-t`（`-loop 1` 图片输入是无限流）并回读时长校验。
 - `qc`：多尺度模板匹配 + 空白区边缘密度，输出 JSON 与逐行判定；两者都是弱证据，阈值要用已知好/坏帧校准，签字仍由人做。
+- `audio`：逐 take 读原生音轨的真实 RMS / 峰值 / >`--loud`（默认 0.05）响声段，用 `wave` 解析而非跳固定字节头（F45：ffmpeg 会写 `LIST/INFO` 注释块，`data` 从偏移 10576 起，`[44:]` 会让 RMS 虚高约 55×），并把口径 `32000Hz/2ch` 打进每一行与 JSON（F46：解码参数不落盘，两轮读数就不可比）。`--manifest` 必填、`--only` 逐镜，`--wav-dir` 指定导出。peak=1.00000 即满量程削波，登记给音轨线（ep05 s011）。
 - `pace`：按静帧/运镜词/叠层审计 `long_static`、`long_shot`、`beat_missing`、`still_run`、`hook_gap`，给出建议裁切量与 `trimmed_total`。
 
 生成画面一律不写可读文字（标签、号码、屏幕通知、UI），全部走 `text` 后期合成；近似侧对、无法稳定贴四边形的屏幕必须改构图或重拍，不得硬合。
@@ -301,7 +334,9 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] G2 已标 `h3_feasibility`（A/B/C）；B/C 类按对应路线设计，新场景首镜已探路
 - [ ] G4 prompt 全部经 `h3_prompt6.py` 编译（block 0）；G3 动态风险卡 `g4_watch` 已逐项核对
 - [ ] 脸部高度 ≥ 画面 15% 的镜已出**原生分辨率**面部裁剪（F23）；侧脸镜的不对称标记按可见侧核对（F22）
-- [ ] 每镜先 `h3_cutdiff.py` 探硬切，再 `h3_camera_lock.py` 跑 ORB/锚点漂移；相机锁定失败但 cutdiff 干净 = 推镜，按 `PASS(注)` 接受（F26）；脚本判 `unmeasured`（退出码 1）时**不得**记成 locked，要换路线定性（F28）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）；尖峰值贴近阈值时比**形状**不比大小——峰/邻域均值比 ≥10 且只持续 1–2 帧才是切镜，比值 <2 的长平台是运镜（F36）
+- [ ] 每批 H3 提交前跑 `gpu_preflight.py` 得 `go`（`refuse`/`unknown` 不开渲，不下调 `--need-mib` 凑过）
+- [ ] 每镜先 `h3_cutdiff.py` 探硬切，再 `h3_camera_lock.py` 跑 ORB/锚点漂移，最后 `h3_frame_match.py` 比**关键帧→成片**取景（前两条只比成片帧之间，看不见静默换景别，F47）；相机锁定失败但 cutdiff 干净 = 推镜，按 `PASS(注)` 接受（F26）；脚本判 `unmeasured`（退出码 1）时**不得**记成 locked，要换路线定性（F28）；G4 的 PASS 必须带 `kept`，`unmeasured` 要写明为什么测不出（F47）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）；尖峰值贴近阈值时比**形状**不比大小——峰/邻域均值比 ≥10 且只持续 1–2 帧才是切镜，比值 <2 的长平台是运镜（F36）
+- [ ] 音轨度量来自 `short_shot_kit.py audio`（`wave` 解析 + 每行带 `32000Hz/2ch` 口径），手算或跳字节的旧数字不作真值（F45/F46）
 - [ ] `h3_window_align.py` 退出码 0：plan/spec/shotlist/manifest/timeline 五处窗口一致，且判 PASS 的窗口 == 交付窗口（F27）
 - [ ] 定点裁图先 `h3_seq_crop.py --grid` 量框再 `--box` 裁；全程顺序解码，不用 `CAP_PROP_POS_FRAMES` seek
 - [ ] take 之间能列出**变了什么**（prompt_sha / keyframe_sha / 构图），仅换 seed 不签新 take
