@@ -24,6 +24,7 @@
 - `--json` 报告补 `g3_signoff` 路径与 `still_shots` 计数；汇总行改成「镜 N（视频 X / 静帧 Y）」。
 - ep04 复跑：放行 23 / 阻断 1 / 警告 12。`check_continuity.py` 早就按 `video` 分流，这次是 G4 补齐同一标志位。
 - 测试：`tests/test_g4_verdict_gate.py` 由 14 例增至 22 例。
+- 计数：本机 venv `Ran 163 … OK`；CI run 47621356016 四个 matrix（ubuntu/windows × 3.11/3.12）各 `Ran 163 … OK (skipped=36)`，即 CI 实际执行 127 个。0.5.14 是 155。
 
 ## 导演组分工补上今天撞到的三条（0.5.14）
 
