@@ -130,6 +130,26 @@ class GeometryTests(unittest.TestCase):
             d = lock.parse_row(r)
             self.assertEqual((int(d["dx"]), int(d["dy"])), (0, 0))
 
+    def test_roi_keeps_a_moving_subject_out_of_the_affine_fit(self):
+        """The ep05 s020 shape: the man fills the close frame, so most ORB points sit on him, the fit follows
+        his breath, and a camera the door edge proves is pinned (<1px over 3.4s) reports NOT LOCKED."""
+        rng = np.random.default_rng(5)
+        still = textured(seed=11)
+        busy = rng.integers(0, 255, (320, 160, 3), dtype=np.uint8)
+        fr = {}
+        for k, dx in ((2, 0), (40, 70), (78, 70)):
+            f = still.copy()
+            f[:, :160] = np.roll(busy, dx, axis=1)
+            fr[k] = f
+        whole = lock.orb_drift(fr, [2, 40, 78], 400, 12)
+        self.assertGreater(abs(float(lock.parse_row(whole[1][1])["dx"])), 20)
+        limited = lock.orb_drift(fr, [2, 40, 78], 400, 12, roi=(160, 0, 160, 320))
+        self.assertEqual(len(limited), 2)
+        for _, r, _ in limited:
+            d = lock.parse_row(r)
+            self.assertLess(abs(float(d["dx"])), 3)
+            self.assertLess(abs(float(d["dy"])), 3)
+
     def test_flat_corner_scores_perfectly_while_measuring_nothing(self):
         """The hole this closes: a solid-color frame matches itself at conf 1.000 with zero shift, so score
         alone cannot tell a locked camera from a blank wall."""

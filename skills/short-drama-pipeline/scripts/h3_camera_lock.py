@@ -62,13 +62,26 @@ def frames(video: str, want: list[int]) -> dict[int, np.ndarray]:
     return got
 
 
-def orb_drift(fr: dict, idxs: list[int], top: int, min_matches: int) -> list[tuple[int, str, int]]:
+def roi_mask(shape, roi) -> np.ndarray | None:
+    """All-or-nothing detection mask for --roi: ORB only sees keypoints inside the rectangle, so a subject
+    who fills a close frame stops dragging the affine fit."""
+    if roi is None:
+        return None
+    x, y, w, h = roi
+    m = np.zeros(shape[:2], np.uint8)
+    m[y:y + h, x:x + w] = 255
+    return m
+
+
+def orb_drift(fr: dict, idxs: list[int], top: int, min_matches: int,
+              roi: tuple[int, int, int, int] | None = None) -> list[tuple[int, str, int]]:
     ref = fr.get(idxs[0])
     if ref is None:
         return []
     orb = cv2.ORB_create(3000)
+    mask = roi_mask(ref.shape, roi)
     g0 = cv2.cvtColor(ref, cv2.COLOR_BGR2GRAY)
-    k0, d0 = orb.detectAndCompute(g0, None)
+    k0, d0 = orb.detectAndCompute(g0, mask)
     bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
     rows: list[tuple[int, str, int]] = []
     for i in idxs[1:]:
@@ -76,7 +89,7 @@ def orb_drift(fr: dict, idxs: list[int], top: int, min_matches: int) -> list[tup
         if f is None:
             continue
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-        k, d = orb.detectAndCompute(g, None)
+        k, d = orb.detectAndCompute(g, mask)
         if d is None:
             rows.append((i, "no_descriptors", 0))
             continue
@@ -181,6 +194,8 @@ def main() -> int:
     ap.add_argument("--corner", type=int, default=240, help="anchor template edge in native pixels")
     ap.add_argument("--top", type=int, default=400, help="best ORB matches fed to RANSAC")
     ap.add_argument("--min-matches", type=int, default=12)
+    ap.add_argument("--roi", help="x,y,w,h in native pixels: fit the affine only inside a region known to be "
+                                  "static, for close shots whose subject covers most of the frame")
     ap.add_argument("--low-matches", type=int, default=60,
                     help="below this ORB match count the frame is low texture and only the anchor route counts")
     ap.add_argument("--max-scale-dev", type=float, default=0.05)
@@ -198,6 +213,14 @@ def main() -> int:
     args = ap.parse_args()
     if args.samples < 3:
         ap.error("--samples must be >= 3, otherwise a shot can be reported locked with nothing measured")
+
+    if args.roi:
+        parts = [p.strip() for p in args.roi.split(",")]
+        if len(parts) != 4 or not all(p.lstrip("-").isdigit() for p in parts):
+            ap.error("--roi needs x,y,w,h in native pixels")
+        roi = tuple(int(p) for p in parts)
+    else:
+        roi = None
 
     jobs: list[tuple[str, str, float]] = []
     if args.manifest:
@@ -221,7 +244,7 @@ def main() -> int:
         end = min(int(round(trim * args.fps)), total - 1)
         idxs = sorted({int(round(v)) for v in np.linspace(args.start, end, args.samples)})
         fr = frames(video, idxs)
-        rows = orb_drift(fr, idxs, args.top, args.min_matches)
+        rows = orb_drift(fr, idxs, args.top, args.min_matches, roi)
         low = low_texture(rows, args.low_matches)
         print(f"{name} frames={total} ref=n{idxs[0]} used=[{idxs[0]},{end}] samples={len(idxs)}")
         for i, r, c in rows:
@@ -280,6 +303,9 @@ def main() -> int:
                 if extreme:
                     note += " 是推镜还是硬切本脚本判不了（两者修法相反），先跑 h3_cutdiff.py 定性。"
                 print(f"  机位未锁定，{len(moved)}/{len(parsed)} 采样越界。{note}")
+                if roi is None:
+                    print("  先复核再重渲：close 镜头里主体占画面大半时，多数特征点在人身上，仿射解会跟着呼吸走。"
+                          f" 用 --roi 只量已知静止的一块背景（ep05 s020 全帧报 shift 32，门边列实测 1px）。")
             if len(fr) < len(idxs):
                 unmeasured.append(f"ORB 路线解码缺帧 {len(idxs) - len(fr)}，采样不足")
                 print(f"  UNMEASURED: {unmeasured[-1]}")
