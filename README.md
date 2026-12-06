@@ -26,6 +26,7 @@ ep05 第一份有台词的 plan（`ep05_s020`，陈默对着满杯说「我没�
 
 - 测试：先写两条 RED（`test_spoken_line_plan_compiles` 断 `block == 0` 且台词原样进 prompt、`test_cjk_line_ending_counts_as_terminated` 断 `。` 结尾不判 FAIL），复现的失败正是上面两条；改完 `Ran 170 tests … OK`（0.5.17 是 168）。`ep05_s020` 重新编译 `block=0 warn=0 review=2`，台词 `<d>[zh] 我没点。</d>` 原样出现在六段 prompt 里。
 - 附带口径：对白只在该镜的口型必须由模型自己生成时才写进 prompt；本集其余 12 镜的 plan 一律不带 `audio:` 段，台词层等 workbuddyai 的音频方案，不在 G4 里自行上 TTS。
+- 交付：CI run 47642116259 四个 matrix（ubuntu/windows × 3.11/3.12）各 `Ran 170 … OK (skipped=36)`，即 CI 实际执行 134 个。`dist/comfyui-studio-0.5.18.zip` 49 条目（与 0.5.17 同口径：不含目录项与 `tests/`），sha256 前缀 `24267d27bd8f68d6`，按 tag `v0.5.18`（= 内容提交 `85cd038`）重建并用本地插件安装器重装；缓存 `plugins/cache/local/comfyui-studio/0.5.18/skills/short-drama-pipeline/scripts/h3_prompt6.py` 第 472 行是「摘掉对白再取标签」的写法、第 460 行含 `。？！`，`failure-modes.md` 41 条 F 编号，旧 `0.5.17` 缓存目录已不在盘上。
 
 ## 画面侧三条硬判据：补标签不许动像素、叠层通道序、屏上合成先量界（0.5.17）
 
