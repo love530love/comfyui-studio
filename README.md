@@ -15,6 +15,15 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## 画面侧三条硬判据：补标签不许动像素、叠层通道序、屏上合成先量界（0.5.17）
+
+ep03 的 G5 画面待办收口时踩实了三条只在"重导一次看看"里才会暴露的坑，全部量化后写进失败模式库（F38/F39/F40）。
+
+- **F38 补色彩标签会静默改像素**：为修 `color_tags` WARN 在收尾 pass 加输出侧 `-colorspace/-color_primaries/-color_trc`，重导后标签齐了，但全片 `framemd5` 对齐比较显示 **1920 帧里 167 帧哈希变了**（单帧 99.4% 像素位移、最大差 26/255）——ffmpeg 插了 swscale 矩阵转换。正确写法是只给 `-x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709`（v5 vs v6 帧哈希 0 差异，SPS VUI 一样让 `delivery_qc` 过）。`-c:v copy` 路径不受影响——没有帧处理链，`delivery_master.py` 的 `COLOR` 常量照旧写 `colr` box，别把它搬回收尾编码。新判据：**任何"只改元数据"的重导，前后两版全片 `framemd5` 差异帧数必须为 0**。`references/delivery-qc.md` 同步补了这节。
+- **F39 PIL 叠层抄了 cv2 的 `COLOR_RGBA2BGRA`**：s015 通知图标、s001 徽标全渲染成蓝色。症状是"颜色饱和、位置正确、色相互换"，缩略图看不出来。规则：cv2 管线才转 BGRA，PIL 管线保持 RGBA；叠层验收必须含一个饱和色元素并 1:1 放大看。
+- **F40 屏上合成不能目测定四角**：首轮三处叠层全废（面板半覆盖露出原屏薄荷色、渐暗读成硬边黑卡片、层间 0.2 s 纯白空屏）。改用连续黑段探针量玻璃边界（`_probe_runs.py` / `_probe_dim_edges.py`，取漂移后仍连续暗的段）、四角内缩、遮罩软边（fillPoly + GaussianBlur blur=61），并要求同镜层窗末端等于该镜 `dim_at`。
+- 本轮为文档与规范变更，脚本无改动；`0.5.17` 随附的 ep03 证据：母带 `07_exports/ep03_video_v7.mp4`（1920 帧 / 80.000000 s / 与 v4 帧哈希 0 差异），`delivery_qc --profile house_vertical` = PASS 7 / WARN 0 / FAIL 1（`audio_stream`，F32 本意）/ SKIP 1，报告 `order37/09_logs/_delivery_qc/ep03_v7_house.{json,md}`。
+
 ## G4 闸只认绑定到交付 take 的判读（0.5.16）
 
 给 ep03 补写 `G4_QC.md` 之后闸仍然阻断 3 镜：`最新 take 判 FAIL_FIX（ep03_s003_fix6_verdict.json）`。那份文件是 12-01 的**关键帧候选**裁决，跟视频 take 毫无关系——G3 和 G4 共用 `{jid, verdict, findings}` schema，`shot_key()` 把 `ep03_s003_fix6` 折成 `ep03_s003`，两路记录进同一组再按 mtime 取「最新」，于是落盘更晚的关键帧 FAIL 压过了已签字的视频 PASS（F37）。

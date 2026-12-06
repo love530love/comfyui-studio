@@ -89,6 +89,15 @@ FAIL 只有真峰一项的当前设计是有意的：响度、画幅可由平台
 
 派生件位于 `07_exports/delivery/`，登记前不宣称已发布。
 
+## 补色彩标签的正确写法（2026-12-06，见 F38）
+
+`color_tags` 报缺失时，收尾编码只加 `-x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709`。
+**不要**加输出侧 `-colorspace/-color_primaries/-color_trc`：那会让 ffmpeg 在编码前插入 swscale 矩阵转换，
+ep03 实测 1920 帧里 167 帧像素被改（单帧 99.4% 像素位移、最大差 26/255），而 ffprobe 只看到"标签变齐了"。
+任何"只改元数据"的重编码都要跑前后两版全片 `framemd5` 对齐比较，差异帧数必须为 0 才算没动画面。
+`-c:v copy` 是另一回事：没有帧处理链，输出侧 `-color*` 只会让 muxer 写 `colr` box，像素不受影响——
+`delivery_master.py` 里的 `COLOR` 常量因此是对的，别把它搬去收尾编码。
+
 ## 已知边界
 
 - 4:7 → 9:16 需要上采样或补边决策；本脚本不做像素变换，避免无谓降质。
