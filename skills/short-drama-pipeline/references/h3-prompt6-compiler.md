@@ -81,6 +81,9 @@ invariants:
   "the only readable text ... is exactly ..." 例外声明。两边同时成立会被 DD-13 拦下
   （ANCHOR 时代的 `#037` 矛盾就死在这里）。
 - 运镜写"类型 + 幅度 + 速度"；锁定镜头必须 `no pan / no zoom / no tilt / no cut`。
+- `shots[].camera` 直传 shotlist 的 `camera` 字段语义，不得默认改写成 locked-off。ep05 s009 的
+  shotlist 写 `handheld follow`、plan 写成「three-second locked-off hold」，渲染忠实跟随 plan，
+  机位口径在 G2→plan 这一步就丢了；shotlist 是 `camera` 的唯一真源，plan 只负责把它翻成英文措辞。
 - `beats[].end_s` 只用于时长达标校验：末拍 < `trim_seconds` ≤ `length_frames/24`。
   关键动作落在 trim 之后等于拍完被裁掉（DD-15）。
 
