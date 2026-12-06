@@ -105,14 +105,14 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 退出码 1 = 有状态镜缺落盘证据。**闸只认静态操作态**：「拇指起落一次」「笔尖点三下」这类视频期动作首帧里没有可裁证据，不该命中也不命中；「动作由谁执行」和「构图会不会中途改写」只能靠 G3 逐镜裁图看像素，别把本闸当成「状态项都过我了」。
 
-G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。它读两个记录面——`09_logs` 下的 verdict JSON 和 `04_video/epNN/G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节（同镜多小节按出现顺序，最后一个 take 说话）；ep04 实测 24 镜只有 2 镜有 JSON，其余判读只活在 md 标题里，所以两路都得认。三件事：判定词必须在 PASS/FAIL 词表内且最新 take 是 PASS；每个 `ok: true` 的结论要有能在 `09_logs` / `04_video` / `03_keyframes` 下按 basename 解析到的落盘证据文件；正文出现「测不出 / 无法判定 / unmeasured」一律否掉或降级为警告（F28 同源）。
+G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视频镜读两个记录面——`09_logs` 下的 verdict JSON 和 `04_video/epNN/G4_QC.md` 的 `## epNN_sNNN（…）— 判定` 小节（同镜多小节按出现顺序，最后一个 take 说话）；ep04 实测 24 镜只有 2 镜有 JSON，其余判读只活在 md 标题里，所以两路都得认。`video: false` 的静帧镜走第三路：交付物是 canonical 静帧，闸改认 `03_keyframes/epNN/G3_QC.md` 的逐镜判定表——静帧必须在盘上、判定必须在词表内且是 PASS、依据列不能为空，行里点名了证据文件就必须解析得到（一个都没点名只警告，G3 的证据文档规范归 `g3_state_gate.py`）；这类镜按视频口径会被整批误判成未产出（F35）。三件事：判定词必须在 PASS/FAIL 词表内且最新 take 是 PASS；每个 `ok: true` 的结论要有能在 `09_logs` / `04_video` / `03_keyframes` 下按 basename 解析到的落盘证据文件；正文出现「测不出 / 无法判定 / unmeasured」一律否掉或降级为警告（F28 同源）。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/g4_verdict_gate.py \
   --project <project_root> --episode 4 --json <project_root>/09_logs/g4_verdict_gate_ep04.json
 ```
 
-退出码 1 = 有阻断项。缺记录的镜会分开报「有成片但未签核」和「尚未产出」，前者是漏签、后者是进度，别混成一条。闸不替人看像素：它只能证明「这一镜的 PASS 指向了看得见的文件」，不能证明那个文件里的内容真的对。
+退出码 1 = 有阻断项。缺记录的镜会分开报「有成片但未签核」和「尚未产出」，前者是漏签、后者是进度，别混成一条。静帧镜不落到这两条：它按第三路报「交付物未判读」或「canonical 静帧不在盘上」。闸不替人看像素：它只能证明「这一镜的 PASS 指向了看得见的文件」，不能证明那个文件里的内容真的对。
 
 跨集汇总用 `consistency_ledger.py`（只读，产出台账 JSON + Markdown）：逐镜记录关键帧尺寸/哈希与视频 fps/时长/覆盖余量，跨集对比画幅与 fps，核对成片时长与分镜合计，并输出角色状态跨集矩阵。ep01 为 legacy 基线，契约错误跳过；ep02 起沿用 `--strict` 规则。
 

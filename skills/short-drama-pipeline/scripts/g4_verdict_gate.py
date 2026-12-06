@@ -10,6 +10,9 @@ F27（判 PASS 的窗口不等于交付窗口）与 F28（机检「测不出」�
      的 verdict 属于 PASS 词表；
   2. 每个 `ok: true` 的 finding / md 小节正文都要引用至少一个真实落盘的证据文件；
   3. `ok: true` 的 evidence 里出现「测不出 / 无法判定 / unmeasured」即否决。
+  4. `video: false` 的镜按交付物判读，不看 04_video：canonical 静帧要在盘上，G3_QC.md 的逐镜判定
+     要 PASS 且依据非空，依据里点名了证据文件就得能在盘上找到。实测 ep04 24 镜有 12 镜是静帧，
+     按视频口径会被整批误判成「尚未产出」（F35）。
 
 Read-only：唯一的写出是 --json 报告。
 Exit codes: 0 全部放行 | 1 有阻断项 | 2 输入缺失。
@@ -34,6 +37,8 @@ UNMEASURED_RE = re.compile(r"测不出|无法判定|无法核实|未量测|unmea
 
 # G4_QC.md 的判读小节标题：`## ep04_s018（seed 4018, trim 4.8s）— **PASS**（take 4，…）`
 SECTION_RE = re.compile(r"^##\s+(ep\d{2}_s\d{3})（[^）]*）\s*—+\s*(.+)$")
+# G3_QC.md 的逐镜判定表行：`| s013 | PASS(注) | …证据：_qc_g3/ep04_s013__slips_blank.png… |`
+G3_ROW_RE = re.compile(r"^\|\s*(s\d{3})\s*\|\s*([^|]+?)\s*\|\s*(.*?)\s*\|?\s*$")
 VERDICT_WORD_RE = re.compile(r"(PASS_NOTE|PASS|FAIL_REGEN|FAIL_FIX|FAIL)", re.I)
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
 
@@ -117,6 +122,71 @@ def check_signoff(sid: str, row: dict, roots: list[Path]) -> tuple[list[str], li
         warnings.append(f"{sid}: G4_QC.md:{row['line']} 判 {verdict}，正文出现「测不出」类措辞，"
                         "请人工确认该结论不是由量测失败背书")
     print(f"[ok] {sid} {verdict} 证据可核 {len(hits)} 张（G4_QC.md:{row['line']}）")
+    return errors, warnings
+
+
+def parse_g3_stills(path: Path, nn: str) -> dict[str, dict]:
+    """G3_QC.md 的「逐镜判定」表 → {epNN_sNNN: {verdict, body, line}}，同镜重复留最后一次。
+
+    shotlist 里 `video: false` 的镜，交付物是 canonical 静帧而不是视频 take，它们的判读只落在这张表里。
+    """
+    rows: dict[str, dict] = {}
+    if not path.exists():
+        return rows
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        m = G3_ROW_RE.match(line)
+        if not m:
+            continue
+        word = VERDICT_WORD_RE.search(m.group(2))
+        if not word:
+            continue
+        rows[f"ep{nn}_{m.group(1)}"] = {"verdict": word.group(1).upper(),
+                                        "body": m.group(3), "line": n}
+    return rows
+
+
+def check_still(sid: str, shot: dict, project: Path, g3: dict | None,
+                roots: list[Path]) -> tuple[list[str], list[str]]:
+    """`video: false` 的镜按交付物判读：canonical 静帧本身就是像素证据，G3 行只要写明依据。
+
+    G4 的视频口径（找 04_video 成片）对静帧镜永远不成立，硬套会把已交付的镜整批误判成未产出。
+    这里改成：静帧必须在盘上，G3_QC.md 的逐镜判定必须是词表里的 PASS 且依据列非空；行里点名了
+    证据文件就必须能在盘上找到，一个都没点到时只警告，因为 G3 的证据文档规范归 g3_state_gate 管。
+    """
+    rel = str(shot.get("keyframe") or "")
+    if not rel:
+        return [f"{sid}: shotlist 标记 video:false，但没有 keyframe 字段 → 无交付物可判"], []
+    frame = project / rel
+    if not frame.exists():
+        return [f"{sid}: shotlist 标记 video:false，但 canonical 静帧不在盘上（{rel}）"], []
+    row = (g3 or {}).get(sid)
+    if row is None:
+        return [f"{sid}: 交付静帧 {frame.name}，但 G3_QC.md 无该镜逐镜判定 → 交付物未判读"], []
+    verdict = row["verdict"]
+    tag = f"G3_QC.md:{row['line']}"
+    if verdict not in PASS_WORDS | FAIL_WORDS:
+        return [f"{sid}: {tag} 的判定词 {verdict!r} 不在词表，不能当放行依据"], []
+    if verdict in FAIL_WORDS:
+        return [f"{sid}: {tag} 最新判定 {verdict}，静帧未过"], []
+    if not row["body"].strip():
+        return [f"{sid}: {tag} 判 {verdict}，依据列为空 → 没有任何人读过这一帧（F28）"], []
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    toks = evidence_tokens(row["body"])
+    hits = [p for tok in toks if (p := resolve(tok, roots))]
+    if toks and not hits:
+        names = ", ".join(Path(t).name for t in toks[:3])
+        errors.append(f"{sid}: {tag} 判 {verdict}，点名的证据文件在盘上都找不到（{names}）")
+    if UNMEASURED_RE.search(row["body"]):
+        warnings.append(f"{sid}: {tag} 判 {verdict}，依据出现「测不出」类措辞，请人工确认该结论不是"
+                        "由量测失败背书")
+    if not errors:
+        if hits:
+            print(f"[ok] {sid} {verdict} 交付静帧 {frame.name} + 证据可核 {len(hits)} 张（{tag}）")
+        else:
+            warnings.append(f"{sid}: {tag} 判 {verdict} 未点名证据文件，仅以交付静帧 {frame.name} 背书")
+            print(f"[ok] {sid} {verdict} 交付静帧 {frame.name}（{tag}）")
     return errors, warnings
 
 
@@ -208,13 +278,16 @@ def main() -> int:
     verdict_root = Path(args.verdicts).expanduser().resolve() if args.verdicts else project / "09_logs"
     signoff = Path(args.signoff).expanduser().resolve() if args.signoff \
         else project / "04_video" / f"ep{nn}" / "G4_QC.md"
-    roots = [verdict_root, project / "04_video" / f"ep{nn}", project / "03_keyframes" / f"ep{nn}"]
     video_root = project / "04_video" / f"ep{nn}"
+    roots = [verdict_root, video_root, project / "03_keyframes" / f"ep{nn}"]
+    g3_signoff = project / "03_keyframes" / f"ep{nn}" / "G3_QC.md"
 
     data = yaml.safe_load(shotlist.read_text(encoding="utf-8"))
     shots = [s for scene in data.get("scenes", []) for s in scene.get("shots", [])]
+    n_still = sum(1 for s in shots if not s.get("video", True))
     by_shot = load_verdicts(verdict_root, nn)
     by_md = parse_signoff(signoff)
+    by_g3 = parse_g3_stills(g3_signoff, nn)
     if not signoff.exists() and not by_shot:
         print(f"[note] 两个记录面都空：{signoff} 不存在，{verdict_root.name} 下也没有 ep{nn} 的 "
               "verdict JSON。ep01–ep03 早于逐镜签核约定（判读只落在 closeout 脚本与边界接触表里），"
@@ -229,7 +302,14 @@ def main() -> int:
         if not sid:
             continue
         rows = by_shot.get(sid)
-        if rows:
+        if not shot.get("video", True):
+            e, w = check_still(sid, shot, project, by_g3, roots)
+            if sid in by_g3:
+                sources[sid] = "g3_qc_md"
+            if rows or sid in by_md:
+                w = w + [f"{sid}: video:false 但另有视频判读记录，本闸按静帧交付判读；"
+                         "请确认剪辑没有引用该镜的视频 take"]
+        elif rows:
             sources[sid] = "verdict_json"
             e, w = check_shot(sid, rows, roots)
             if sid in by_md:
@@ -250,9 +330,11 @@ def main() -> int:
         if not e:
             cleared.append(sid)
 
-    print(f"\n[summary] ep{nn} 镜 {len(shots)}，放行 {len(cleared)}，阻断 {len(errors)}，"
-          f"警告 {len(warnings)}；记录来源 verdict JSON {sum(1 for v in sources.values() if v == 'verdict_json')} 镜 / "
-          f"G4_QC.md {sum(1 for v in sources.values() if v == 'g4_qc_md')} 镜")
+    print(f"\n[summary] ep{nn} 镜 {len(shots)}（视频 {len(shots) - n_still} / 静帧 {n_still}），"
+          f"放行 {len(cleared)}，阻断 {len(errors)}，警告 {len(warnings)}；记录来源 "
+          f"verdict JSON {sum(1 for v in sources.values() if v == 'verdict_json')} 镜 / "
+          f"G4_QC.md {sum(1 for v in sources.values() if v == 'g4_qc_md')} 镜 / "
+          f"G3_QC.md {sum(1 for v in sources.values() if v == 'g3_qc_md')} 镜")
     for e in errors:
         print(f"  ERROR {e}")
     for w in warnings[:12]:
@@ -261,7 +343,8 @@ def main() -> int:
     if args.json:
         Path(args.json).write_text(json.dumps(
             {"episode": nn, "shotlist": str(shotlist), "verdict_root": str(verdict_root),
-             "signoff": str(signoff), "shots": len(shots), "cleared": cleared,
+             "signoff": str(signoff), "g3_signoff": str(g3_signoff),
+             "shots": len(shots), "still_shots": n_still, "cleared": cleared,
              "sources": sources, "errors": errors, "warnings": warnings},
             ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"[json] {args.json}")

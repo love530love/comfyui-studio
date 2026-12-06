@@ -56,6 +56,27 @@ class GateTests(unittest.TestCase):
         (self.video / f"{sid}_h3.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
         return self.video / f"{sid}_h3.mp4"
 
+    def make_g3_evidence(self, name):
+        (self.kf / "_qc_g3").mkdir(exist_ok=True)
+        (self.kf / "_qc_g3" / name).write_bytes(b"PNG fake")
+        return f"_qc_g3/{name}"
+
+    def write_still(self, sid, put_frame=True):
+        """shotlist 里的 video:false 镜：交付物是 canonical 静帧，不是 04_video 成片。"""
+        shot = {"id": sid, "duration": 2.0, "video": False,
+                "keyframe": f"03_keyframes/ep04/{sid}.png"}
+        (self.tmp / "shotlist" / "ep04.yaml").write_text(
+            yaml.safe_dump({"episode": 4, "scenes": [{"id": "S1", "shots": [shot]}]},
+                           allow_unicode=True), encoding="utf-8")
+        if put_frame:
+            (self.kf / f"{sid}.png").write_bytes(b"PNG fake")
+
+    def write_g3_rows(self, rows):
+        """rows: [(镜短号, 判定, 依据)] → G3_QC.md 的逐镜判定表。"""
+        lines = ["# G3", "", "## 逐镜判定", "", "| 镜 | 判定 | 依据 / 注 |", "|---|---|---|"]
+        lines += [f"| {sid} | {verdict} | {note} |" for sid, verdict, note in rows]
+        (self.kf / "G3_QC.md").write_text(chr(10).join(lines) + chr(10), encoding="utf-8")
+
     def run_gate(self, episode="04"):
         return subprocess.run(
             [sys.executable, str(SCRIPT), "--project", str(self.tmp), "--episode", episode],
@@ -170,6 +191,68 @@ class GateTests(unittest.TestCase):
     def test_missing_shotlist_is_a_config_error(self):
         out = self.run_gate()
         self.assertEqual(out.returncode, 2)
+
+
+# --- `video: false` 的镜按交付物判读：静帧就是它的像素，找不成片（F35） ---
+
+    def test_still_ships_on_keyframe_and_g3_pass(self):
+        self.write_still("ep04_s013")
+        self.write_g3_rows([("s013", "PASS(注)", "四手两笔，两张纸面素白")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("交付静帧 ep04_s013.png", out.stdout)
+        self.assertIn("未点名证据文件", out.stdout)
+
+    def test_still_with_resolvable_evidence(self):
+        self.write_still("ep04_s016")
+        rel = self.make_g3_evidence("ep04_s016__thumb_box.png")
+        self.write_g3_rows([("s016", "PASS", f"指腹压在空框上缘；证据 `{rel}`")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("证据可核 1 张", out.stdout)
+
+    def test_still_without_g3_row_is_unjudged(self):
+        self.write_still("ep04_s002")
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("交付物未判读", out.stdout)
+
+    def test_still_missing_keyframe_blocks(self):
+        self.write_still("ep04_s004", put_frame=False)
+        self.write_g3_rows([("s004", "PASS", "黑连帽衫、记录仪居中")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("canonical 静帧不在盘上", out.stdout)
+
+    def test_still_empty_basis_column_blocks(self):
+        self.write_still("ep04_s009")
+        self.write_g3_rows([("s009", "PASS", "")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("依据列为空", out.stdout)
+
+    def test_still_dangling_evidence_blocks(self):
+        self.write_still("ep04_s007")
+        self.write_g3_rows([("s007", "PASS", "证据 `_qc_g3/ep04_s007__gone.png`")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("点名的证据文件在盘上都找不到", out.stdout)
+
+    def test_still_g3_fail_blocks(self):
+        self.write_still("ep04_s015")
+        self.write_g3_rows([("s015", "FAIL_REGEN", "拇指没压到纸面")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("静帧未过", out.stdout)
+
+    def test_still_ignores_failed_video_take(self):
+        """视频 take 判 FAIL 但交付的是静帧：只警告，不把 G4 变红。"""
+        self.write_still("ep04_s006")
+        self.write_g3_rows([("s006", "PASS(注)", "单条疤在图左，右颊干净")])
+        self.write_signoff([("ep04_s006", "FAIL（take 3）", "内部硬切")])
+        out = self.run_gate()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("但另有视频判读记录", out.stdout)
 
 
 if __name__ == "__main__":
