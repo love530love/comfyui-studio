@@ -26,6 +26,18 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 目视说「深红斜痕」，量测说「口径一致」（0.5.26）
+
+ep05 s005 的 G4 判词写着「目视明确、量测不支持」——颊上一道饱和暗红的斜杠，而 `h3_mark_side.py` 只管侧别、答不了外观。本轮补上外观尺 `h3_mark_color.py`，结果尺子自己被推翻三次，最后**目视被判错**：那道线在红度、台阶、浮雕三项上相对已签关键帧都没有超出对照盒的涨幅，与口径 `a muted beige-grey crease level with the skin` 一致，s005 不需要重绘。
+
+- 尺子的口径：只比**同一镜的已签关键帧 vs 成片帧**，光照·雨·调色对两帧同向，剩下的才是标记。红度用 Lab a\* 带（`a ≥ median_a + 2.5`）相对本框肤色的偏移 `excess_a` 与彩度 `chroma`，饱和线 `sat_a=12 / sat_c=14`；台阶用 p95 Sobel；浮雕（MC-04）用 11×11 椭圆核的 tophat|blackhat 在 L 通道上的 p99——s005 真正的偏差最后是暗度不是色相（excess_a 4.5，离饱和线 12 差得远），"level with the skin" 是浮雕主张，就得有一把浮雕尺。
+- 第一刀 **F63**：标定盒 `596,460,96,84` 压在眉—颧—耳带上，疤线实测 x575–615 / y495–545 根本没进框，工具安静回 PASS。签名一直在 stdout 里——key 帧面积前三的组件 `(0,33,32,13)` / `(0,15,22,8)` / `(0,23,18,8)` 三个都从 `x=0` 起，说明左边界切断了解剖结构。修法是先出 20px 绝对坐标网格图（关键帧 | 成片并排）再定盒；盒是输入，不是猜测。
+- 第二刀 **F64**：盒放对后仍报 MC-02（台阶 117.6→222.3）。在同段取一个 40px 外的干净皮肤盒 `618,498,60,50`，涨幅 48.4→467.7＝**9.67x**，疤盒只有 **1.89x**——这是一段转头加雨，每个盒都在长边缘。修法把 `--control` 变成 CLI 必填，三条判据全改成差中之差/比之比（`_gain(vid,key)=vid/max(key,1.0)`），MC-04 无对照盒时永不触发。旧版据此写下的 s018 157→168、s020 106→122 两条「成片更硬」全部作废。
+- 第三刀 **F65/F66**：`relief_depth` 首版取 p95，对 3×48px、占盒 4% 的合成沟读 0.0（s005 疤线占盒 5.1%，正卡在边界），改 p99。判词还随采样密度翻脸——同盒同窗口 `--samples 12` FAIL、`21` PASS，根因是把相机锁定的「最差帧优先」搬到了漂移量上（一帧对照盒滑进阴影就能减出假涨幅）；加 `default_floor=max(2, samples/3)` 与 `decide()` 后 6/12/21/41 恒 PASS，越界帧 ≤1/41。
+- 现场账（`--samples 12 --trim 3.5`，逐字来自 stdout）：s005 `PASS tone=muted/muted excess_a 4.5/5.4 step 117.6/116.1 relief 65.0/70.0 对照涨幅 step=0.997 relief=0.944 越界帧=1/12`；s018 `PASS 越界帧=3/12`；s020 `FAIL findings=MC-04 relief 38.0/75.0 对照 relief 涨幅 0.95 越界帧=11/12`。**s020 由此拿到 take 4 的第二把独立尺**：整颊重绘后 `--box 348,300,40,54 --control 402,300,40,54 --trim 3.5 --samples 12` 必须 PASS，同时 px@thr ≤17px——两把尺都过才叫坐实。
+- `SKILL.md` 新增「标记外观判读（第四步，MC 闸）」一节：`--box`/`--control`/`--trim` 三项必填、盒必须在原生网格上取、整镜判词来自帧数门槛、与 `h3_mark_side.py`（侧别）和 px@thr（越界像素）的分工写死；验收清单加一条。库 62 → 66 条（F63–F66）。
+- 测试先行：新建 `tests/test_h3_mark_color.py`，`ControlTests` 的类注释直接带上 1.89x/9.67x 的实测依据，`test_a_hard_step_appearing_everywhere_is_not_attributed_to_the_mark` 与 `test_a_darkening_that_hits_the_whole_frame_is_not_the_mark` 是两条反向钉子（共模变化必须不记账）。中途 `test_a_muted_mark_that_stays_muted_never_calls_a_redo` 因未控 MC-04 误触发而 RED，修法是把 MC-04 限定为仅在有对照盒时生效，而不是放宽阈值。本机 `Ran 292 tests in 22.031s … OK`（0.5.25 是 258），其中该文件 34 项。
+
 ## 一条全局 `--mark` 替镜头编造出主张（0.5.25）
 
 F60 的修法只修了「没判就报通过」，0.5.24 装好后我照自己写的说法去补 `face_facing`，才发现它同时犯了反方向的错：`--mark` 是全局参数，`audit()` 见 `features` 非空就开判，于是背影镜、钢笔字、硬币、文件袋全部被算成「带身体标记未声明朝向」。ep05 报的 `blocked=12` 里只有 7 条是真的。

@@ -9,7 +9,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
-接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F60）。
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F66）。
 
 ## 目录契约
 
@@ -230,6 +230,25 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
   <project_root>/04_video/ep04/ep04_s018_h3.mp4 <out.png> --box 80 440 260 680 --zoom 4 96 115
 ```
 
+## 标记外观判读（第四步，MC 闸）
+
+前三步管「镜内有没有切、机位动不动、景别对不对」，都不回答**颊部那道疤在成片里长什么样**。已签口径是 `a muted beige-grey crease level with the skin`，它有两个可量维度：色相（beige-grey ⇒ 不饱和）与浮雕（level with the skin ⇒ 不凹陷）。`h3_mark_color.py` 只比**同一镜的已签关键帧 vs 成片帧**，光照·雨·调色对两帧同向，剩下的才是标记本身。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_mark_color.py \
+  <project_root>/03_keyframes/ep05/ep05_s020.png \
+  <project_root>/04_video/ep05/ep05_s020_h3.mp4 \
+  --box 348,300,40,54 --control 402,300,40,54 --trim 3.5 --samples 12 \
+  --json <project_root>/09_logs/mark_color_ep05_s020.json
+```
+
+- `--box`（疤）与 `--control`（同颊无疤处）都是必填，`--trim` 必填且 >0。盒**必须在原生坐标网格上放**（先 `_qc_*_cheekgrid.py` / `h3_seq_crop.py --grid` 看图取框）：放歪的盒不报错，只安静回「颊部干净」（F63，ep05 s005 曾因此白跑一整轮标定）。窗口只取关键帧取景仍吻合的帧，锚定在关键帧上的盒一旦头转出画面就在量空气。
+- 三条判据全部是**差中之差**，不是绝对值：MC-01 红度涨幅减去对照盒涨幅，MC-02 台阶涨幅比 `_gain(step_vid,step_key)` 减去对照比值，MC-04 浮雕同理。MC-04 在没有 `--control` 时永不触发——明度偏差没有参照就等于把转头当成疤（ep05 s005 疤盒梯度涨 1.89x、40px 外的干净皮肤盒涨 9.67x，旧版据此报的 MC-02 量的都是镜头，F64）。
+- 整镜判词由 `decide()` 折叠，门槛 `max(2, samples/3)`：**单帧不能定罪**。相机锁定可以最差帧优先（一次跳变=一次切），外观漂移不行（一帧对照盒滑进阴影就能减出假涨幅）；s005 曾在 12 采样 FAIL / 21 采样 PASS，加门槛后 6/12/21/41 恒 PASS（F66）。输出行的「越界帧=k/n（判据需 ≥floor）」就是这件事的证据。
+- 浮雕用 p99 不用 p95：标记按定义是小面积结构，3×48px 的沟只占盒 4%，p95 落在平皮肤上读 0.0，看着干净实则没测（F65）。
+- 与既有判据分工：`h3_mark_side.py` 答**哪一颊**（侧别，进 G2 提示词），`h3_mark_color.py` 答**那一颊长什么样**（外观，进 G4 验收）；后者不能替代前者，前者也永远看不出深浅红。px@thr（`h3_seq_crop.py` 量疤线越界像素）与 MC 判据互相独立，s020 两条都过不去才叫坐实。
+- 读结果先读 `key_tone`/`video_tone`：s005 实测 key excess_a 4.46、成片 3.62–5.71，全在 muted 区，`sat_a=12` 那条饱和线远未触及——即「目视深红」是场景红光与雨，不是标记违反口径。目视与量测冲突时按 F63→F64 顺序先查盒、再查对照盒，最后才谈阈值。
+
 ## 交付窗口对齐（五处窗口，一个闸）
 
 同一个 trim 最多写在五个地方，没有任何东西保证它们同步：plan `trim_seconds`（提示词编译器读）、spec `trim_seconds` + `prompt_sha256`（提交渲染用）、videos manifest `trim_seconds`（渲染时被记录的值）、shotlist `duration`（**`build_timeline.py` 唯一读的字段**）、timeline `duration`。零 GPU 的 trim 改动手只落 plan 和 shotlist，改漏 shotlist 就静默剪错窗口——ep04 一次实测到两处漂移（s018 plan 4.8 vs shotlist 3.5、s017 2.0 vs 3.0）。
@@ -341,6 +360,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] G2 已标 `h3_feasibility`（A/B/C）；B/C 类按对应路线设计，新场景首镜已探路
 - [ ] G4 prompt 全部经 `h3_prompt6.py` 编译（block 0）；G3 动态风险卡 `g4_watch` 已逐项核对
 - [ ] 脸部高度 ≥ 画面 15% 的镜已出**原生分辨率**面部裁剪（F23）；侧脸镜的不对称标记按可见侧核对（F22）
+- [ ] 带不对称标记的镜已跑 `h3_mark_color.py`：`--box`/`--control` 都在原生网格上取过框（不是目测），`--trim` 等于交付窗口，整镜判词来自 `decide()` 的帧数门槛而不是单帧（F63–F66）
 - [ ] 每批 H3 提交前跑 `gpu_preflight.py` 得 `go`（`refuse`/`unknown` 不开渲，不下调 `--need-mib` 凑过）
 - [ ] 每镜先 `h3_cutdiff.py` 探硬切，再 `h3_camera_lock.py` 跑 ORB/锚点漂移，最后 `h3_frame_match.py` 比**关键帧→成片**取景（前两条只比成片帧之间，看不见静默换景别，F47）；相机锁定失败但 cutdiff 干净 = 推镜，按 `PASS(注)` 接受（F26）；脚本判 `unmeasured`（退出码 1）时**不得**记成 locked，要换路线定性（F28）；G4 的 PASS 必须带 `kept`，`unmeasured` 要写明为什么测不出（F47）；判「拍点没发生」前已看完 n(trim·fps)→n123 的尾部抽帧（F27）；尖峰值贴近阈值时比**形状**不比大小——峰/邻域均值比 ≥10 且只持续 1–2 帧才是切镜，比值 <2 的长平台是运镜（F36）
 - [ ] 音轨度量来自 `short_shot_kit.py audio`（`wave` 解析 + 每行带 `32000Hz/2ch` 口径），手算或跳字节的旧数字不作真值（F45/F46）
