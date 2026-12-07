@@ -198,5 +198,125 @@ class H3Prompt6Test(unittest.TestCase):
             self.assertNotIn("DD-18", warned, check["results"])
 
 
+class ShotSizeRecordTests(unittest.TestCase):
+    """DD-19 (F56): ep05 s007 的 plan 三处写 medium，G3 已签关键帧实为双人全身 wide。H3 只能靠运镜兑现
+    措辞：take1 全程 1.696x 重新取景，take2 从 1.042 递增到 1.656 推镜，两代都破 locked-off。景别词与
+    关键帧实测对不上时，代价是一次 15 分钟的渲染，所以记录过就必须对上。"""
+
+    def test_size_word_conflicting_with_the_recorded_keyframe_size_blocks(self):
+        plan = make_plan(keyframe_shot_size="WS")
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            failed = {item["id"] for item in check["results"] if item["status"] == "FAIL"}
+            self.assertIn("DD-19", failed)
+
+    def test_size_word_agreeing_with_the_recorded_keyframe_size_passes(self):
+        plan = make_plan(keyframe_shot_size="MS")
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            failed = {item["id"] for item in check["results"] if item["status"] == "FAIL"}
+            self.assertNotIn("DD-19", failed)
+
+    def test_a_record_without_any_size_word_is_not_a_conflict(self):
+        plan = make_plan(keyframe_shot_size="CU")
+        plan["pictures"][0]["description"] = "the man at the doorway, bag on the floor"
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_two_size_words_in_one_plan_block_a_single_record(self):
+        plan = make_plan(keyframe_shot_size="MS")
+        plan["style"] = "Cold teal night light, the shot opens wide and settles."
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            failed = {item["id"] for item in check["results"] if item["status"] == "FAIL"}
+            self.assertIn("DD-19", failed)
+
+    def test_missing_record_leaves_the_gate_reviewed_not_failed(self):
+        """现有 8 集 plan 都没有这个字段；缺记录只能是提醒，不能把全部历史镜头挡在 G4 外。"""
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, make_plan())
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            rows = {item["id"]: item["status"] for item in check["results"]}
+            self.assertEqual(rows.get("DD-19"), "REVIEW")
+
+
+class NegatedFeatureTests(unittest.TestCase):
+    """DD-20 (F57): ep05 take 2 里三条把颊侧伤疤写进否定句的镜头（s016/s018/s020，scarNeg 2–3）全部因疤失
+    败，同批把 print/helmet/hand 否到 4 次的 11 条全部通过。文本编码器不解析否定，每多一次否定就多注入一次
+    该特征。皮肤级特征被否定两次即封禁；粗道具的否定是安全措辞，不能一起拦。"""
+
+    def rows(self, plan):
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            result = run_compiler(tmp, plan)
+            check = json.loads((tmp / "out" / "ep99_s001.check.json").read_text(encoding="utf-8"))
+            return {item["id"]: item for item in check["results"]}, result
+
+    def test_two_negations_of_a_skin_feature_block(self):
+        plan = make_plan()
+        plan["shots"][0]["text"] += (" His right cheek shows no scar, and no scar line runs toward the jaw"
+                                     " for the whole shot.")
+        rows, result = self.rows(plan)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(rows["DD-20"]["status"], "FAIL", rows["DD-20"])
+
+    def test_one_negation_is_reviewed_not_blocked(self):
+        plan = make_plan()
+        plan["shots"][0]["text"] += " His right cheek shows no scar."
+        rows, result = self.rows(plan)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rows["DD-20"]["status"], "REVIEW", rows["DD-20"])
+
+    def test_affirmative_mention_without_negation_passes(self):
+        """锚点本身写着 one old pale healed scar——陈述特征存在是正常措辞，不是注入。"""
+        rows, result = self.rows(make_plan())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rows["DD-20"]["status"], "PASS", rows["DD-20"])
+
+    def test_negations_of_coarse_props_do_not_fire(self):
+        """s007/s009 各把 print 否定 4 次仍通过，s008 否定 helmet 3 次也通过：控件词不在封禁类里。"""
+        plan = make_plan()
+        plan["shots"][0]["text"] += (" The bag shows no print, and no logo appears on it. The fabric is not"
+                                     " printed, and the panel carries no print of its own.")
+        rows, result = self.rows(plan)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rows["DD-20"]["status"], "PASS", rows["DD-20"])
+
+    def test_locked_off_camera_language_never_counts(self):
+        """DD-06 强制写 no pan/no zoom/no tilt/no cut——若把 cut 当伤疤类词，每条合格 plan 都会自己封死。"""
+        plan = make_plan()
+        plan["shots"][0]["camera"] = ("The camera stays locked off on a tripod, no pan, no zoom, no tilt,"
+                                      " no cut, and no cropped frame edge.")
+        rows, result = self.rows(plan)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rows["DD-20"]["status"], "PASS", rows["DD-20"])
+
+
+    def test_the_house_fresh_wound_clause_never_blocks(self):
+        """ep05 s009 通过，却把「never a second mark and never a fresh wound」在两处各写一遍——这是本管线
+        的标准防新伤条款（s004/s005/s007/s008/s009 都有）。封禁 wound 等于封禁自家模板措辞，所以 wound 类
+        粗标记不进词表，F57 只对细白疤痕有实测支撑。"""
+        plan = make_plan()
+        clause = (" exactly one old pale healed mark stays on his face, never a second mark and never a"
+                  " fresh wound.")
+        plan["subjects"][0]["features"] += clause
+        plan["shots"][0]["text"] += clause
+        rows, result = self.rows(plan)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rows["DD-20"]["status"], "PASS", rows["DD-20"])
+
+
 if __name__ == "__main__":
     unittest.main()

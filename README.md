@@ -15,6 +15,17 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## 一条 `no scar` 就是把疤画上去（0.5.23）
+
+ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最长的否定堆叠（编译后 `scarNeg`＝否定词 70 字内出现 scar：2 / 3 / 2），三镜全部因疤 FAIL_FIX；同一批把 print、logo、helmet、label 否定到 2–12 次的 12 镜有 8 镜 PASS(注)（helmet 否定 4 次的 s015 也是 PASS(注)，余 4 镜因卡面/嘴型/疤等别的项 FAIL）。文本编码器不解析否定作用域，`no scar` 与 `scar` 的 conditioning 近乎同向——**否定次数就是该特征的注入次数**，而低对比的细白皮肤标记恰恰最容易被补出来。
+
+- DD-20（block）：`h3_prompt6.py` 扫描编译后全文，细白标记类（scar/blemish/mole/freckle/birthmark/scratch）在否定词邻域累计 ≥2 次即阻断，1 次记 REVIEW，正向描述不计。词表刻意只收实测过的类：`wound` 首版进过、已移出（本管线标准防新伤条款 `never a fresh wound` 在两镜 PASS 的 plan 里各出现两次，封它等于封自家模板），`cut` 必须在词表外（DD-06 强制每条 plan 写 no cut，否则合格 plan 全部自封）。验收用 14 条真提交文本按 `sha256(manifest.prompt)==prompt_sha256` 绑回：三条疤镜全 BLOCK、其余 11 条零 BLOCK（s007/s015 的 `scar`×1 与 s012 的 `scratch`×1 只落 REVIEW，都在 PASS(注) 镜上）。
+- DD-19（block）：plan 的自述景别必须与 `keyframe_shot_size` 一致。ep05 s007 两条机位尺子一路绿灯，成片却整体重新取景（take 1 全程 1.696x、take 2 从 1.042 递增到 1.656），根因是 plan 在 first_frame 描述／`<Picture 1>` note／style 三处写 medium 而已签关键帧是全身 wide——文字与首帧冲突时 H3 优先兑现文字，代价是移动相机，锁词救不回来。`framing_text()` 只取那三处（正文描述运动不描述取景），景别词按 `SIZE_CLASSES` 窄匹配优先归一到 ECU/CU/MS/WS（"extreme close-up" 不得同时算作 CU）；记录过又对不上、或同篇两类景别词 → block，没记录只报 REVIEW，八集历史 plan 不被挡在 G4 外。
+- 尺子自身的两个坑：**F54** 判定行是英文、解释失败原因的建议是中文，stdout 被重定向时 Windows 回落 cp1252，`h3_camera_lock.py` 在报出 s007 `not_locked` 的下一行把自己崩死——两个脚本各加 `emit()`，`print` 抛错时按 UTF-8 字节落 `sys.stdout.buffer`，不改全局编码；**F55** `h3_frame_match.py` 按默认跑第一行就是 `--min-kept 2 exceeds the 1 probes from --at`，守卫是对的、两个默认值不同源，`--at` 默认改 `2,30,60,90`，显式单探针仍报守卫。
+- 手术侧 **F59**：`warm_guard`（只允许暖色邻域回填）先收缩掩膜，收缩后存活像素接近 0，inpaint 就在近乎空的掩膜上"成功执行"——s018 的擦除报完成，沿掩膜法线复量 shade 只动了 Δ+0.2。任何为安全而缩小作用域的守卫都要报告缩小之后还剩多少工作量。另入册 F56（景别冲突）、F57（否定注入）、F58（判"没执行"必须先做字节级核验），库 53 → 59 条。
+- 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
+- 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
+
 ## 预检在卡最空的时候说不出话（0.5.22）
 
 `gpu_preflight.py` 的空闲卡盲区：`nvidia-smi --query-compute-apps` 在无占用者时合法返回空表，而 `_smi` 把「返回码 0 且无输出」统一当故障抛 `UNKNOWN`（exit 2）。门禁于是在最该放行的一次回答"我说不出话"——补渲 ep05 s007 前实测复现，同时刻 `--query-gpu=memory.free` 是 24326 MiB。

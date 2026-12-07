@@ -3,7 +3,7 @@
 `scripts/h3_prompt6.py` 把结构化的镜头 plan 编译成 MiniMax H3 的六段式 prompt
 （`subject_definitions / summary / retention_analysis / detailed_description /
 overall_soundscape / non_diegetic_music`），并对照随包 checklist
-（`references/h3_prompt6_checklist.json`，59 项，来自 ORDER-05）跑机检。
+（`references/h3_prompt6_checklist.json`，61 项，ORDER-05 交付 59 项 + 新增 DD-19/DD-20）跑机检。
 编译器的目的不是"写得好看"，而是让 13 镜之间不可能出现锚点措辞漂移、保留声明
 缺行、可见文字自相矛盾这类结构性错误。
 
@@ -35,6 +35,7 @@ shot: ep03_s001
 task_types: [keyframe completion]        # 可组合，用 + 连接，不重复
 trim_seconds: 4.0                        # 成片裁切时长；末拍必须 < trim
 length_frames: 124                       # 生成片长，124 帧 @24fps ≈ 5.167s
+keyframe_shot_size: MS                   # G3 签署时实测的取景档（ECU/CU/MS/WS），DD-19 用它对账
 pictures:
   - n: 1
     role: first_frame                    # first_frame | keyframe_anchor | end_frame | storyboard
@@ -86,6 +87,13 @@ invariants:
   机位口径在 G2→plan 这一步就丢了；shotlist 是 `camera` 的唯一真源，plan 只负责把它翻成英文措辞。
 - `beats[].end_s` 只用于时长达标校验：末拍 < `trim_seconds` ≤ `length_frames/24`。
   关键动作落在 trim 之后等于拍完被裁掉（DD-15）。
+- plan 自述景别必须等于 G3 记录的 `keyframe_shot_size`：只对账 first_frame 描述 / `<Picture 1>` note /
+  `style` 三处，正文描述运动不描述取景。写了 `close-up` 又是一句 `medium shot` ⇒ 两条档同现，DD-19 封
+  （F56：ep05 s007 的三处 medium 配一张全身 wide，H3 靠重新取景兑现文字，两代 take 都破 locked-off）。
+- 细白皮肤标记（scar/blemish/mole/freckle/birthmark/scratch）在否定词 70 字窗口内累计出现 ≥2 次 ⇒ DD-20 封
+  （F57：ep05 take 2 三镜 `scarNeg` 2–3 全部因疤 FAIL，同批 print/helmet 否定 3–4 次的 11 镜全过；文本编码器
+  不解析否定，禁令=注入）。1 次记 REVIEW。要压住特征就正向描述它该有的样子，`wound`/`bruise`/`cut` 不在词表——
+  前者是本管线「never a fresh wound」标准条款，后者由 DD-06 强制。首帧已带的特征只能改像素。
 
 ## 用法
 
@@ -96,7 +104,7 @@ python h3_prompt6.py --plan ep03_s001.yaml --anchors 01_series/continuity/prompt
 
 产出 `<shot>.prompt.txt`（六段全文，整段透传进 `MiniMaxH3ImageToVideo.prompt`）、
 `<shot>.spec.json`（manifest 的 `prompt_spec`，含 `prompt_sha256`）、
-`<shot>.check.json / .check.md`（59 项结果）。block 级失败退出码 1，不得提交生成；
+`<shot>.check.json / .check.md`（61 项结果）。block 级失败退出码 1，不得提交生成；
 warn 记录不阻断；`REVIEW` 表示该项需要人工复核，不冒充机检通过。
 
 ## 接入视频脚本

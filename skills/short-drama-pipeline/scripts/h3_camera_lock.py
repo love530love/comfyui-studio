@@ -182,6 +182,19 @@ def anchor_claimable(std: float, rows: int, sampled: int, decoded: int, texture:
     return why
 
 
+def emit(text: str) -> None:
+    """Print without dying on a console that cannot encode the advisory (F54).
+
+    The Chinese lines are the ones that explain a failure, and a redirected stdout falls back to cp1252
+    on Windows, so print() raised UnicodeEncodeError exactly when h3_camera_lock reported s007 as
+    not_locked. Unencodable text goes out as UTF-8 bytes instead of killing the run.
+    """
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        sys.stdout.buffer.write((text + "\n").encode("utf-8", "replace"))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("video", nargs="*", help="mp4 files; with --manifest, the shots named by --only instead")
@@ -246,23 +259,23 @@ def main() -> int:
         fr = frames(video, idxs)
         rows = orb_drift(fr, idxs, args.top, args.min_matches, roi)
         low = low_texture(rows, args.low_matches)
-        print(f"{name} frames={total} ref=n{idxs[0]} used=[{idxs[0]},{end}] samples={len(idxs)}")
+        emit(f"{name} frames={total} ref=n{idxs[0]} used=[{idxs[0]},{end}] samples={len(idxs)}")
         for i, r, c in rows:
-            print(f"  n{i:<4} matches={c:<4} {r}")
+            emit(f"  n{i:<4} matches={c:<4} {r}")
         anchor = None
         moved = []
         unmeasured = []
         parsed = [(i, parse_row(r), c) for i, r, c in rows if r.startswith("scale=")]
         use_anchor = prefer_anchor(low, parsed)
         if len(fr) < len(idxs):
-            print(f"  DECODE SHORTFALL: asked {len(idxs)} frames, got {len(fr)} "
+            emit(f"  DECODE SHORTFALL: asked {len(idxs)} frames, got {len(fr)} "
                   f"({sorted(set(idxs) - set(fr))})")
         if idxs[0] not in fr:
             # Without the reference frame there is nothing to measure against, and anchor_lock would KeyError.
             unmeasured.append(f"参考帧 n{idxs[0]} 未能解码，两条路线都无从比对")
-            print(f"  UNMEASURED: {unmeasured[-1]}")
+            emit(f"  UNMEASURED: {unmeasured[-1]}")
         elif use_anchor:
-            print(f"  ORB 数值不可用（可信仿射拟合 {len(parsed)} 帧，<{args.low_matches} 匹配点或拟合失败，"
+            emit(f"  ORB 数值不可用（可信仿射拟合 {len(parsed)} 帧，<{args.low_matches} 匹配点或拟合失败，"
                   "见逐行标注），改用四角模板锚点：")
             k, conf, std, arows = anchor_lock(fr, idxs, args.corner)
             anchor = {"corner": k, "mean_conf": round(conf, 3), "template_std": round(std, 2), "rows": []}
@@ -271,16 +284,16 @@ def main() -> int:
                 dx, dy = abs(float(d["dx"])), abs(float(d["dy"]))
                 if dx > args.anchor_shift or dy > args.anchor_shift:
                     moved.append({"frame": i, "over": [f"anchor_shift {dx:.0f},{dy:.0f}"], "matches": 0})
-                    print(f"    n{i:<4} anchor={k} {r}  NOT LOCKED")
+                    emit(f"    n{i:<4} anchor={k} {r}  NOT LOCKED")
                 else:
-                    print(f"    n{i:<4} anchor={k} {r}")
+                    emit(f"    n{i:<4} anchor={k} {r}")
                 anchor["rows"].append({"frame": i, "row": r})
             why = anchor_claimable(std, len(arows), len(idxs), len(fr), args.anchor_texture, args.min_rows)
             if why:
                 unmeasured.append("锚点路线测不出机位：" + "；".join(why) + "，本报告不判 locked")
-                print(f"  UNMEASURED: {unmeasured[-1]}")
+                emit(f"  UNMEASURED: {unmeasured[-1]}")
             elif moved:
-                print(f"  锚点位移越界 {len(moved)}/{len(arows)} 个采样（限 {args.anchor_shift:.0f}px）。"
+                emit(f"  锚点位移越界 {len(moved)}/{len(arows)} 个采样（限 {args.anchor_shift:.0f}px）。"
                       " 锚点法只看单块背景，判不了切还是推镜，先跑 h3_cutdiff.py。")
         else:
             for i, d, c in parsed:
@@ -297,18 +310,18 @@ def main() -> int:
                     moved.append({"frame": i, "over": why, "matches": c})
             if moved:
                 for m in moved:
-                    print(f"  NOT LOCKED n{m['frame']}: " + ", ".join(m["over"]))
+                    emit(f"  NOT LOCKED n{m['frame']}: " + ", ".join(m["over"]))
                 extreme = any(o.startswith(("scale_dev", "rot")) for m in moved for o in m["over"])
                 note = f" 幅度={ranges(parsed)}。"
                 if extreme:
                     note += " 是推镜还是硬切本脚本判不了（两者修法相反），先跑 h3_cutdiff.py 定性。"
-                print(f"  机位未锁定，{len(moved)}/{len(parsed)} 采样越界。{note}")
+                emit(f"  机位未锁定，{len(moved)}/{len(parsed)} 采样越界。{note}")
                 if roi is None:
-                    print("  先复核再重渲：close 镜头里主体占画面大半时，多数特征点在人身上，仿射解会跟着呼吸走。"
+                    emit("  先复核再重渲：close 镜头里主体占画面大半时，多数特征点在人身上，仿射解会跟着呼吸走。"
                           f" 用 --roi 只量已知静止的一块背景（ep05 s020 全帧报 shift 32，门边列实测 1px）。")
             if len(fr) < len(idxs):
                 unmeasured.append(f"ORB 路线解码缺帧 {len(idxs) - len(fr)}，采样不足")
-                print(f"  UNMEASURED: {unmeasured[-1]}")
+                emit(f"  UNMEASURED: {unmeasured[-1]}")
         verdict = ("unmeasured" if unmeasured and not moved
                    else "not_locked" if moved else ("anchor_locked" if anchor else "locked"))
         bad += bool(moved)
@@ -317,8 +330,8 @@ def main() -> int:
                         "reference": idxs[0], "low_texture": low, "decoded": len(fr), "sampled": len(idxs),
                         "orb": [{"frame": i, "row": r, "matches": c} for i, r, c in rows],
                         "anchor": anchor, "moved": moved, "unmeasured": unmeasured, "verdict": verdict})
-        print(f"  -> {verdict}")
-    print(f"\nshots={len(jobs)} not_locked={bad} unmeasured={unverified}")
+        emit(f"  -> {verdict}")
+    emit(f"\nshots={len(jobs)} not_locked={bad} unmeasured={unverified}")
     if args.json:
         Path(args.json).write_text(json.dumps({"fps": args.fps, "shots": reports},
                                               ensure_ascii=False, indent=2), encoding="utf-8")

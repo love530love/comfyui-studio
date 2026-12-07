@@ -137,10 +137,25 @@ def read_frame(video: str, idx: int):
     return frame if ok else None
 
 
-def main() -> int:
+def emit(text: str) -> None:
+    """Print without dying on a console that cannot encode the advisory (F54).
+
+    The Chinese lines are the ones that explain a verdict, and a redirected stdout falls back to cp1252
+    on Windows, so print() raised UnicodeEncodeError while h3_camera_lock was reporting s007 as
+    not_locked. Unencodable text goes out as UTF-8 bytes instead of killing the run.
+    """
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        sys.stdout.buffer.write((text + "\n").encode("utf-8", "replace"))
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("video", nargs="+", help="rendered mp4 files")
-    ap.add_argument("--at", default="2", help="comma separated frame indices to probe (default: n2)")
+    ap.add_argument("--at", default="2,30,60,90",
+                    help="comma separated frame indices to probe (default: n2,n30,n60,n90, which is the "
+                         "minimum that can satisfy the --min-kept 2 floor)")
     ap.add_argument("--sheet-dir", help="write <shot>_kf_vs_n<frame>.png side-by-side sheets here")
     ap.add_argument("--max-scale-dev", type=float, default=0.05)
     ap.add_argument("--max-rot-dev", type=float, default=1.0)
@@ -150,9 +165,18 @@ def main() -> int:
                          "spread, which is the same floor h3_camera_lock uses for its anchor route")
     ap.add_argument("--spread-tol", type=float, default=0.10)
     ap.add_argument("--json", help="write every report into this json file")
+    return ap
+
+
+def parse_probes(at: str) -> list[int]:
+    return sorted({int(p) for p in at.split(",") if p.strip()})
+
+
+def main() -> int:
+    ap = build_parser()
     args = ap.parse_args()
 
-    probes = sorted({int(p) for p in args.at.split(",") if p.strip()})
+    probes = parse_probes(args.at)
     if not probes or min(probes) < 0:
         ap.error("--at needs non-negative frame indices")
     if args.min_kept > len(probes):
@@ -165,7 +189,7 @@ def main() -> int:
         shot = vpath.stem
         kf_path = keyframe_for(vpath)
         if kf_path is None or not kf_path.exists():
-            print(f"{shot}: UNMEASURED 找不到交付关键帧（期望 "
+            emit(f"{shot}: UNMEASURED 找不到交付关键帧（期望 "
                   f"{kf_path or '04_video/epNN/../03_keyframes 布局'}），不做 glob 猜测")
             reports.append({"shot": shot, "video": str(vpath), "verdict": "unmeasured",
                             "why": ["keyframe not found"], "probes": []})
@@ -173,7 +197,7 @@ def main() -> int:
             continue
         kf = cv2.imread(str(kf_path))
         if kf is None:
-            print(f"{shot}: UNMEASURED 关键帧无法解码 {kf_path}")
+            emit(f"{shot}: UNMEASURED 关键帧无法解码 {kf_path}")
             reports.append({"shot": shot, "video": str(vpath), "keyframe": str(kf_path),
                             "verdict": "unmeasured", "why": ["keyframe undecodable"], "probes": []})
             blocked += 1
@@ -188,7 +212,7 @@ def main() -> int:
             v = decide(r, args.max_scale_dev, args.max_rot_dev, args.min_inliers)
             rows.append({"frame": idx, **r, **v})
             if "scale" in r:
-                print(f"  n{idx:<4} scale={r['scale']:.4f} dx={r['dx']:+.1f} dy={r['dy']:+.1f} "
+                emit(f"  n{idx:<4} scale={r['scale']:.4f} dx={r['dx']:+.1f} dy={r['dy']:+.1f} "
                       f"rot={r['rot_deg']:+.2f}deg inliers={r['inliers']} -> {v['verdict']}"
                       + (f" {' '.join(v['why'])}" if v["why"] else ""))
                 if v["verdict"] != "kept" and args.sheet_dir:
@@ -198,19 +222,19 @@ def main() -> int:
                     pair = np.hstack([cv2.resize(kf, (w // 2, h // 2)), cv2.resize(frame, (w // 2, h // 2))])
                     sheet = str(out / f"{shot}_kf_vs_n{idx}.png")
                     cv2.imwrite(sheet, pair)
-                    print(f"    sheet -> {sheet}")
+                    emit(f"    sheet -> {sheet}")
             else:
-                print(f"  n{idx:<4} UNMEASURED {r.get('note')}")
+                emit(f"  n{idx:<4} UNMEASURED {r.get('note')}")
         verdict = shot_verdict([row["verdict"] for row in rows], args.min_kept)
         note = spread_note(rows, args.spread_tol)
-        print(f"{shot} keyframe={kf_path.name} -> {verdict}" + (f"  {note}" if note else ""))
+        emit(f"{shot} keyframe={kf_path.name} -> {verdict}" + (f"  {note}" if note else ""))
         blocked += verdict != "kept"
         reports.append({"shot": shot, "video": str(vpath), "keyframe": str(kf_path),
                         "verdict": verdict,
                         "trusted_fits": sum(1 for row in rows
                                             if "scale" in row and row["verdict"] != "unmeasured"),
                         "spread_note": note, "probes": rows})
-    print(f"\nshots={len(reports)} kept={sum(1 for r in reports if r['verdict'] == 'kept')} "
+    emit(f"\nshots={len(reports)} kept={sum(1 for r in reports if r['verdict'] == 'kept')} "
           f"not_kept={blocked}")
     if args.json:
         Path(args.json).write_text(json.dumps({"probe_frames": probes, "shots": reports},

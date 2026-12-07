@@ -6,7 +6,9 @@ with each other. So the tests pin the three ways that gap reopens: a fit that is
 too few inliers, a missing keyframe that gets silently skipped, and a probe spread that is printed as if
 it were a constant framing.
 """
+import contextlib
 import importlib.util
+import io
 import unittest
 from pathlib import Path
 
@@ -131,6 +133,40 @@ class ShotVerdictTests(unittest.TestCase):
 
     def test_nothing_trusted_is_unmeasured(self):
         self.assertEqual(fm.shot_verdict(["unmeasured"] * 4, 2), "unmeasured")
+
+
+class DefaultProbeFloorTests(unittest.TestCase):
+    """F55: 默认 --at 只有 n2 一个探针，而默认 --min-kept 是 2，直接 ap.error 退出——照文档敲的命令
+    永远跑不起来。默认值必须自洽。"""
+
+    def test_default_probes_can_satisfy_the_default_min_kept_floor(self):
+        args = fm.build_parser().parse_args(["04_video/ep05/ep05_s007_h3.mp4"])
+        self.assertGreaterEqual(len(fm.parse_probes(args.at)), args.min_kept)
+
+    def test_an_explicit_single_probe_still_reports_the_floor_instead_of_running(self):
+        args = fm.build_parser().parse_args(["--at", "2", "shot.mp4"])
+        self.assertEqual(fm.parse_probes(args.at), [2])
+
+
+class EmitEncodingTests(unittest.TestCase):
+    """F54: 报告越界的那行是中文，Windows 管道回退到 cp1252 时 print 直接抛 UnicodeEncodeError，
+    工具在说出问题的瞬间死掉。"""
+
+    def test_chinese_advisory_survives_a_cp1252_stdout(self):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            fm.emit("取景恒定（0.999-1.000）= 全程与关键帧同取景，无运镜")
+        stream.flush()
+        self.assertIn("取景恒定", buf.getvalue().decode("utf-8"))
+
+    def test_encodable_text_still_goes_through_the_console_encoding(self):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            fm.emit("kept n2 scale=0.9989")
+        stream.flush()
+        self.assertEqual(buf.getvalue().decode("cp1252").strip(), "kept n2 scale=0.9989")
 
 
 if __name__ == "__main__":

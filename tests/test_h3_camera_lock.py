@@ -1,6 +1,8 @@
 """Camera-lock routing: the thresholds and the low-texture switch are calibrated on ep04, so the
 regression that matters is that s012-style blank frames go to the corner route and known movers fail."""
+import contextlib
 import importlib.util
+import io
 import unittest
 from pathlib import Path
 
@@ -158,6 +160,28 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(std, 0.0)
         self.assertTrue(all("dx=+0 dy=+0" in r for _, r in rows))
         self.assertIn("平板", lock.anchor_claimable(std, len(rows), 3, 3, 3.0, 2)[0])
+
+
+class EmitEncodingTests(unittest.TestCase):
+    """F54: 2026-12-07 ep05 take-2 质检时，s007 判 not_locked 后打印中文建议，管道编码回退 cp1252，
+    脚本在报告缺陷的那一行抛 UnicodeEncodeError 死掉——越是需要它说话的时候越说不出。"""
+
+    def test_chinese_advisory_survives_a_cp1252_stdout(self):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            lock.emit("  机位未锁定，12/8 采样越界。是推镜还是硬切本脚本判不了，先跑 h3_cutdiff.py 定性。")
+        stream.flush()
+        self.assertIn("机位未锁定", buf.getvalue().decode("utf-8"))
+
+    def test_encodable_text_still_goes_through_the_console_encoding(self):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            lock.emit("  n12 scale=1.1501 dx=-72.86 dy=-104.82 matches=400")
+        stream.flush()
+        self.assertEqual(buf.getvalue().decode("cp1252").strip(),
+                         "n12 scale=1.1501 dx=-72.86 dy=-104.82 matches=400")
 
 
 if __name__ == "__main__":

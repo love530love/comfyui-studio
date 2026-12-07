@@ -58,6 +58,8 @@
     {"id":"DD-16","section":"detailed_description","rule":"单人镜头须显式 exactly one person / no second figure / no duplicate / no reflection","evidence":"detailed_description.single_person_clause","level":"warn","ref":"evidence:h3 manifest r2 PASS prompt"},
     {"id":"DD-17","section":"detailed_description","rule":"不可变道具须写成硬约束祈使（never move / never lifted / count 不变），不得只写形容词","evidence":"detailed_description.prop_invariants","level":"warn","ref":"ref-en.txt:157"},
     {"id":"DD-18","section":"detailed_description","rule":"每条 <d> 以 . ? ! 结尾，去除装饰性标点与表情","evidence":"detailed_description.dialogue[]","level":"warn","ref":"ref-en.txt:278"},
+    {"id":"DD-19","section":"detailed_description","rule":"plan 自述景别（first_frame 描述 / <Picture 1> note / style）须等于 G3 记录的 keyframe_shot_size；未记录只报 REVIEW，不挡历史镜头","evidence":"plan.keyframe_shot_size + framing_text()","level":"block","ref":"evidence:failure-modes.md F56 ep05 s007"},
+    {"id":"DD-20","section":"detailed_description","rule":"细白皮肤标记词（scar/blemish/mole/freckle/birthmark/scratch）被 no/not/never/without 管辖且累计 ≥2 次即封禁：文本编码器不解析否定，禁令等于注入；1 次记 REVIEW。wound/bruise 与 print/logo/helmet 不进词表——前者是本管线「never a fresh wound」条款的常见重复，后者是安全措辞，no cut 由 DD-06 强制","evidence":"prompt + NEGATED_SKIN_FEATURE_RE","level":"block","ref":"evidence:order37/09_logs/qc_ep05_take3/take2_scar_density.log failure-modes.md F57"},
 
     {"id":"OS-01","section":"overall_soundscape","rule":"段存在，概述全片环境声与物理拟音","evidence":"overall_soundscape.body","level":"block","ref":"ref-en.txt:280"},
     {"id":"OS-02","section":"overall_soundscape","rule":"不得重复 detailed_description 中的对白/歌词原文","evidence":"overall_soundscape.body","level":"block","ref":"ref-en.txt:280"},

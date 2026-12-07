@@ -9,7 +9,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
-接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F53）。
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F59）。
 
 ## 目录契约
 
@@ -125,7 +125,7 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
 
 ## H3 六段式 prompt 编译器（ep03 起强制）
 
-手写 prompt 的单段散文会在镜与镜之间漂移锚点措辞，并把"三杯不动"这类保留约束稀释成形容词。`h3_prompt6.py` 从结构化 plan 编译六段式 prompt（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music），身份措辞只写在系列 `anchors` 文件一处，编译时注入；同时跑随包 checklist（59 项，block 41 / warn 18）。block 失败退出码 1，不得提交生成；`REVIEW` 项是需要人工复核的项，不是通过。
+手写 prompt 的单段散文会在镜与镜之间漂移锚点措辞，并把"三杯不动"这类保留约束稀释成形容词。`h3_prompt6.py` 从结构化 plan 编译六段式 prompt（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music），身份措辞只写在系列 `anchors` 文件一处，编译时注入；同时跑随包 checklist（61 项，block 43 / warn 18）。block 失败退出码 1，不得提交生成；`REVIEW` 项是需要人工复核的项，不是通过。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_prompt6.py \
@@ -151,7 +151,7 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
 - **plan 文本与 canonical 帧同源同验**：写/改 plan 的固定顺序是 ①先算 canonical 的 sha ②原生分辨率看 canonical 本体（不是候选帧、不是缩略瓦片）③句子只描述第 ② 步看到的东西。sha 绑 A 帧、句子写 B 帧时编译器与哈希校验全都绿灯（ep04 s013 实例）；要按候选帧写词，就先晋升再改词。数量词与"无物"断言最容易失真（灯管条数要数、"nothing in the foreground" 得看底角）。
 - 折叠态用厚度表达，不赌折痕：层叠纸口（一摞的切口）可画，折起的棱不可画（ep04 s011/s018 共 7 take × 2 引擎 × 7 策略全灭，F24）；同类验收项直接改判据，折纸语义交给 sfx。
 
-输入 schema、plan 示例与规则见 `references/h3-prompt6-compiler.md`；检查表来源为 ORDER-05 交付的 59 项（`references/h3_prompt6_checklist.json`）。
+输入 schema、plan 示例与规则见 `references/h3-prompt6-compiler.md`；检查表为 ORDER-05 交付的 59 项加本机按实测新增的 DD-19/DD-20（`references/h3_prompt6_checklist.json`）。
 
 ## Take 预算帽与镜头可行性分级（ep04 起强制）
 

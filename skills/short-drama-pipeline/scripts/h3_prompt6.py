@@ -62,9 +62,64 @@ RETENTION_ROW_RE = re.compile(
 LABEL_ROW_RE = re.compile(r"^<(Subject|Picture|Video|Audio)\s+(\d+)>\s+(?:is|are)\s+(.*)$")
 DEFINITION_HEAD_RE = re.compile(r"<(?:Subject|Picture|Video|Audio) \d+> (?:is|are) ")
 
+# Ordered narrowest-first: an "extreme close-up" must not also be counted as a CU.
+SIZE_CLASSES = [
+    ("ECU", re.compile(r"extreme[- ]close(?:[- ]up)?|x[- ]?close[- ]up", re.I)),
+    ("CU", re.compile(r"\bclose[- ](?:up|shot|framing)|\bmacro shot\b", re.I)),
+    ("MS", re.compile(r"\bmedium[- ](?:shot|framing|two-shot)|\bmid[- ]shot\b", re.I)),
+    ("WS", re.compile(r"\bwide[- ](?:shot|framing|two-shot)|\bfull[- ](?:shot|body)|\blong shot\b"
+                      r"|\b(?:opens|starts|begins|framed)\s+wide\b", re.I)),
+]
+RECORDED_SIZES = {name for name, _ in SIZE_CLASSES}
+
+# A negated skin feature is an injected skin feature: the text encoder does not parse negation, so every
+# "no scar" raises the mark's conditioning weight instead of lowering it. Measured on ep05 take 2 — the three
+# shots whose compiled prompt put the cheek mark under a negation at least twice (s016=2, s018=3, s020=2) are
+# exactly the three that failed the cheek, while 8 of the 12 shots that negated print/logo/helmet/label 2-12
+# times passed (order37/09_logs/qc_ep05_take3/take2_scar_density.log, propneg_take3.log). The vocabulary stays
+# inside the class F57 actually measured — fine pale skin marks. `wound` and `bruise` are out: three passing
+# ep05 plans carry the house clause "never a fresh wound" (s004 x1, s005 x1, s009 x2), so blocking it would block
+# the pipeline's own template wording. `print`/`logo`/`helmet` are out for the same reason, and `cut` is out
+# because DD-06 mandates the locked-off "no cut" clause in every compliant plan.
+NEGATED_SKIN_FEATURE_RE = re.compile(
+    r"\b(?:no|not|neither|never|without)\b[^.;]{0,70}?\b"
+    r"(scar|scars|blemish|blemishes|mole|moles|freckle|freckles|birthmark|birthmarks"
+    r"|scratch|scratches)\b",
+    re.I,
+)
+
 
 class PlanError(ValueError):
     pass
+
+
+def declared_sizes(text: str) -> set[str]:
+    """Shot-size words a plan uses about the frame, normalised to the G3 vocabulary.
+
+    A plan that says "medium shot" while the signed keyframe is a full-body wide is not a style problem:
+    measured on ep05 s007, H3 reconciled the contradiction by moving the camera instead of trusting the
+    first frame, which breaks a locked-off contract. take-1 reframed to 1.696x for the whole window and
+    take-2 pushed in from 1.042 to 1.656, with the lock language present in both prompts unchanged.
+    """
+    found = set()
+    rest = text
+    for name, pattern in SIZE_CLASSES:
+        if pattern.search(rest):
+            found.add(name)
+            rest = pattern.sub(" ", rest)
+    return found
+
+
+def framing_text(plan: dict) -> str:
+    """The three places a plan is allowed to describe its own framing: the first-frame description, the
+    <Picture 1> retention note, and the style line. Shot prose is excluded — it describes motion, not the
+    frame H3 starts from."""
+    parts = [str(pic.get("description") or "") for pic in plan.get("pictures") or []
+             if pic.get("role") == "first_frame"]
+    parts += [str(row.get("note") or "") for row in plan.get("retention") or []
+              if row.get("label") == "<Picture 1>"]
+    parts.append(str(plan.get("style") or ""))
+    return " ".join(parts)
 
 
 def load_document(path: Path) -> dict:
@@ -459,6 +514,24 @@ def run_checks(prompt: str, spec: dict, plan: dict) -> dict:
     check("DD-17", "warn", not missing_invariants, f"缺失不变式: {missing_invariants[:2]}" if missing_invariants else "")
     punctuation = [item for item in dialogues if not re.search(r"[.?!。？！]\s*$", item.strip())]
     check("DD-18", "warn", not punctuation, f"{len(punctuation)} 条对白缺终止符")
+
+    recorded = str(plan.get("keyframe_shot_size") or "").strip().upper()
+    if recorded in RECORDED_SIZES:
+        sizes = declared_sizes(framing_text(plan))
+        check("DD-19", "block", not sizes or sizes == {recorded},
+              f"plan 景别词={sorted(sizes)} 关键帧记录={recorded}")
+    else:
+        check("DD-19", "warn", True, "未记录 keyframe_shot_size，景别与提示词无法比对", review=True)
+
+    negated_features = {}
+    for match in NEGATED_SKIN_FEATURE_RE.finditer(prompt):
+        word = match.group(1).lower().rstrip("s")
+        negated_features[word] = negated_features.get(word, 0) + 1
+    stacked = {word: count for word, count in negated_features.items() if count >= 2}
+    check("DD-20", "block", not stacked,
+          f"否定堆叠 {stacked}：删掉该词或改正向描述，no/not 只会把特征画上去" if stacked
+          else f"单次否定 {sorted(negated_features)}：只记不挡" if negated_features else "",
+          review=bool(negated_features) and not stacked)
 
     # sound / music / cross
     check("OS-01", "block", bool(sound_body), "")
