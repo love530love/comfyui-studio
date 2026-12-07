@@ -26,17 +26,6 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
-## 同一批帧，换对照盒就从 FAIL 变 PASS（0.5.27）
-
-0.5.26 给 ep05 s020 签了一条 take 4 硬判据：`--box 348,300,40,54 --control 402,300,40,54` 必须 PASS。本轮要照它验收，先做的却是把两个盒画到坐标网格上看——结果判据本身塌了：**疤盒没错，对照盒压在内眼角与鼻梁上**；换成真裸颊盒，同一份成片同一批 12 帧从 `FAIL MC-04 越界帧=11/12` 变成 `PASS 越界帧=1/12`。这条尺子当时给不出结论，而且它的输出行还让两次运行看起来在互相矛盾地测量同一个东西。
-
-- **F67 对照盒自己会漂**。逐帧序列（`_qc_ep05_take4/mark_color_s020_*.json`）：疤盒 relief 38.0→44/64/67/75/111/123.8/120.4/117.4/112.4/115.0/113.4/114.0；鼻梁对照自身涨幅仅 0.52–1.16（硬结构不随皮肤软化/锐化，吸收不了共模 ⇒ 过判），裸颊对照自身涨幅 **0.85–5.69**，比疤盒自己的 1.17–3.26 还高（转头后口角 `(371,388,49,12) shade 52` 扫进对照盒下沿 ⇒ 漏判）。规则改成：**对照涨幅不低于被测盒即「本尺不可判」**，既不签 PASS 也不签 FAIL，改挂不需要参照的尺（`medianBlur(gray,41)` shade 场按走廊数细长暗脊 + px@thr）。s020 的 shade 脊定位已经给出独立证据：关键帧 thr≥5 时疤盒内无脊，成片 n40 `(346,297,48,23) shade 43.65 area 577`、n80 41.9、n120 41.4 且随头转向左移。
-- **F68 打印口径在骗人**。两条运行的头一行分别印 `relief 38.0/75.0` 与 `relief 38.0/44.4`，看着像"换了对照盒会改变被测盒的读数"。查源码才定案：`decide()` 的 `worst` 是**单个**报告——FAIL 时取第一个带 code 的帧（n23），PASS 时回落到 `reports[0]`（n0），两个数字从来不是同一帧；而真正参与判决的 `red_gain`/`step_gain`/`relief_gain` 三个差值当时**没写进 JSON**，只落了对照盒自己的涨幅，复核必须手算。
-- 修法（工具侧，测试先行）：`grade()` 返回 `red_gain`/`step_gain`/`relief_gain`（无对照时 `relief_gain=null`）；`decide()` 的 `worst` 改成「被控帧里漂移最大者，全 PASS 时整窗漂移最大者」，PASS/FAIL 因此指向同一帧；输出行带上 `frame=` 与「净涨幅(已减对照) red/step/relief」；模块 docstring 写死「A control that is clean in the keyframe is not necessarily clean at frame 83」。四条新测试先 RED（两条 `KeyError: 'relief_gain'/'step_gain'`、两条 `AssertionError: 0 != 15/8`）再 GREEN。
-- 文档侧：MC 闸一节的示例命令换成 s005 那对在 6/12/21/41 四种密度下恒 PASS 的盒，并点名 s020 原盒不可照抄；新增一条「对照盒要在每一帧都还在同一类组织上，只在关键帧上看着干净不算」；冲突排查顺序改成 F63→F64→F67；验收清单要求逐帧比 `relief_gain` 与 `control_relief_gain`。库 66 → 68 条。
-- 勘误（不静默编辑上一条 0.5.26 的现场账）：其中「**s020 由此拿到 take 4 的第二把独立尺**：整颊重绘后 `--control 402,300,40,54` … 必须 PASS」一句作废——该对照盒按 F67 不可用，且"必须 PASS"可被一个污染的对照满足。s020 的缺陷本身仍然成立（首帧无脊、成片有脊，shade 41–44、area 557–637），但它的根因线索在文本侧：这条 plan 为**本不该露疤**的 `image-right` 镜写了完整路径 `one old pale healed scar on his left cheek running from below the eye toward the jaw`，而成片那道脊正好落在 x320–394 / y297–325，即"below the eye toward the jaw"——DD-20「提及即画」的正面样本。ep05 14 份 plan 的提及计数：s007 1 次无路径、s016 0 次、s015 3 次带路径、s020 2 次带路径。s015 是否同样长脊尚未量测（在跑），因此这条**只算单镜坐实 + 待验关联**，暂不立 F 编号，也不据此改文本重渲。
-- 本机 `Ran 296 tests in 32.418s … OK`（0.5.26 是 292），`tests/test_h3_mark_color.py` 34 → 38 项。
-
 ## 盒子转出颊部，读数变平，MC 闸给了满分（0.5.28）
 
 拿 0.5.27 刚装好的尺子验 ep05 s018 take 4，输出 `PASS`、`findings=无`、exit 0。把尺子真正在用的两个盒画回那 12 个采样帧（`09_logs/_qc_ep05_take4_boxes.py`）才看见：n38 起疤盒 `494,286,36,32` 压在颞部和头发上，对照盒 `556,286,36,32` 里是整只耳朵——颊早就出了框。根因不在阈值：MC-01/02/04 全是「相对已签关键帧的**涨幅**」判据，盒子一旦不再包含那条带，所有读数只会变小，一条也触发不了；唯一看绝对状态的 MC-03 判的是「可用像素不足」，皮肤不是不可用，只是没东西可量。
@@ -48,6 +37,17 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - **F71 撤回 0.5.27 的后备尺建议**：F67 当时写「不可判就改挂不需要参照的尺（shade 脊 + px@thr）」。派工量完 s007/s015/s016/s020 才发现那两把尺共用同一个钉死在关键帧取景上的窗口——`ridges/s020_is_it_the_eye.png` 把同一个红框并排画在关键帧与 f40 上：关键帧那一格是裸颊，f40 那一格是**眼球、虹膜和睫线**。`medianBlur` 的 shade 场里眼球+睫线正是高对比、aspect≥2、area 600 的细长暗带，判据全过，于是 0.5.27 公布给 s020 的「成片新增细长暗脊 shade 42–44」根本不是疤。三种窗口放置法各给一套相反答案：静态走廊复现公布数字、模板跟框把走廊搬低 29px 后清空 s020 反而定罪 s007、逐帧目视走廊四镜全零——自动跟框只是换一种失败（s007 f40 跟到的是墙与红色立柱）。新规则：凡引用锚定窗口，判词前必须出一张「同一窗口并排画在关键帧与该帧」的目视核定图，核不出「窗口还在颊部」就记 `unmeasurable`；自动跟框不得签 G4。
 - 顺带否证 0.5.27 现场账里的一条推断：「给不该露疤的镜写了疤的路径 ⇒ 成片长出脊」不成立——s015 带 3 次 scar 提及加那条路径从句，与零提及的 s016 一样干净，四镜都无脊。0.5.27 交付证据末尾「坐实后才决定是否单立 F69」作废：F69 给了盒子漂移这条，脊那条按 F71 结案，而且是撤证不是定罪。库 68 → 71 条（F69–F71），F67 加勘误指向 F71；`SKILL.md` 的 MC 闸一节补上 MC-05 与「不可判时不得改挂锚定窗口」，px@thr 与 MC 的分工改成「共用同一个关键帧窗口，两条一起 FAIL 只说明同窗有暗带」，验收清单加一条 `盒内浮雕比` 未塌到 0.5 以下。
 - 测试先行：`tests/test_h3_mark_color.py` 新增 `CollapseTests`（38 → 48 项），先跑见 `KeyError: 'relief_floor'` 与两条断言失败（无对照时不成立、共塌时不成立），再 GREEN；`GuardTests` 钉住 `relief_collapse`/`relief_floor` 必须是 float。类注释直接带上实测比值，免得后来人把 0.5 当魔法数调。中途两条 GREEN 失败是夹具错不是逻辑错：`CREASE` 实测浮雕 29.0 没过地板、vid 侧留着沟导致比值 0.518>0.5，先量夹具浮雕（GOUGE 56.0 / CREASE 29.0 / 裸皮 0.0）再重建。本机 `Ran 306 tests in 22.453s … OK`（0.5.27 是 296）。
+
+## 同一批帧，换对照盒就从 FAIL 变 PASS（0.5.27）
+
+0.5.26 给 ep05 s020 签了一条 take 4 硬判据：`--box 348,300,40,54 --control 402,300,40,54` 必须 PASS。本轮要照它验收，先做的却是把两个盒画到坐标网格上看——结果判据本身塌了：**疤盒没错，对照盒压在内眼角与鼻梁上**；换成真裸颊盒，同一份成片同一批 12 帧从 `FAIL MC-04 越界帧=11/12` 变成 `PASS 越界帧=1/12`。这条尺子当时给不出结论，而且它的输出行还让两次运行看起来在互相矛盾地测量同一个东西。
+
+- **F67 对照盒自己会漂**。逐帧序列（`_qc_ep05_take4/mark_color_s020_*.json`）：疤盒 relief 38.0→44/64/67/75/111/123.8/120.4/117.4/112.4/115.0/113.4/114.0；鼻梁对照自身涨幅仅 0.52–1.16（硬结构不随皮肤软化/锐化，吸收不了共模 ⇒ 过判），裸颊对照自身涨幅 **0.85–5.69**，比疤盒自己的 1.17–3.26 还高（转头后口角 `(371,388,49,12) shade 52` 扫进对照盒下沿 ⇒ 漏判）。规则改成：**对照涨幅不低于被测盒即「本尺不可判」**，既不签 PASS 也不签 FAIL，改挂不需要参照的尺（`medianBlur(gray,41)` shade 场按走廊数细长暗脊 + px@thr）。s020 的 shade 脊定位已经给出独立证据：关键帧 thr≥5 时疤盒内无脊，成片 n40 `(346,297,48,23) shade 43.65 area 577`、n80 41.9、n120 41.4 且随头转向左移。
+- **F68 打印口径在骗人**。两条运行的头一行分别印 `relief 38.0/75.0` 与 `relief 38.0/44.4`，看着像"换了对照盒会改变被测盒的读数"。查源码才定案：`decide()` 的 `worst` 是**单个**报告——FAIL 时取第一个带 code 的帧（n23），PASS 时回落到 `reports[0]`（n0），两个数字从来不是同一帧；而真正参与判决的 `red_gain`/`step_gain`/`relief_gain` 三个差值当时**没写进 JSON**，只落了对照盒自己的涨幅，复核必须手算。
+- 修法（工具侧，测试先行）：`grade()` 返回 `red_gain`/`step_gain`/`relief_gain`（无对照时 `relief_gain=null`）；`decide()` 的 `worst` 改成「被控帧里漂移最大者，全 PASS 时整窗漂移最大者」，PASS/FAIL 因此指向同一帧；输出行带上 `frame=` 与「净涨幅(已减对照) red/step/relief」；模块 docstring 写死「A control that is clean in the keyframe is not necessarily clean at frame 83」。四条新测试先 RED（两条 `KeyError: 'relief_gain'/'step_gain'`、两条 `AssertionError: 0 != 15/8`）再 GREEN。
+- 文档侧：MC 闸一节的示例命令换成 s005 那对在 6/12/21/41 四种密度下恒 PASS 的盒，并点名 s020 原盒不可照抄；新增一条「对照盒要在每一帧都还在同一类组织上，只在关键帧上看着干净不算」；冲突排查顺序改成 F63→F64→F67；验收清单要求逐帧比 `relief_gain` 与 `control_relief_gain`。库 66 → 68 条。
+- 勘误（不静默编辑上一条 0.5.26 的现场账）：其中「**s020 由此拿到 take 4 的第二把独立尺**：整颊重绘后 `--control 402,300,40,54` … 必须 PASS」一句作废——该对照盒按 F67 不可用，且"必须 PASS"可被一个污染的对照满足。s020 的缺陷本身仍然成立（首帧无脊、成片有脊，shade 41–44、area 557–637），但它的根因线索在文本侧：这条 plan 为**本不该露疤**的 `image-right` 镜写了完整路径 `one old pale healed scar on his left cheek running from below the eye toward the jaw`，而成片那道脊正好落在 x320–394 / y297–325，即"below the eye toward the jaw"——DD-20「提及即画」的正面样本。ep05 14 份 plan 的提及计数：s007 1 次无路径、s016 0 次、s015 3 次带路径、s020 2 次带路径。s015 是否同样长脊尚未量测（在跑），因此这条**只算单镜坐实 + 待验关联**，暂不立 F 编号，也不据此改文本重渲。
+- 本机 `Ran 296 tests in 32.418s … OK`（0.5.26 是 292），`tests/test_h3_mark_color.py` 34 → 38 项。
 
 ## 目视说「深红斜痕」，量测说「口径一致」（0.5.26）
 
@@ -514,4 +514,16 @@ MIT
   - `--control 402,300,40,54` → `FAIL frame=30 … relief 38.0/111.0 净涨幅(已减对照) red=3.021 step=0.538 relief=2.397 对照自身 relief=0.524 findings=MC-04 越界帧=11/12（判据需 ≥4）`，exit 1；
   - `--control 348,352,40,44` → `PASS frame=23 … relief 38.0/75.0 净涨幅(已减对照) red=3.0 step=0.445 relief=1.051 对照自身 relief=0.923 findings=无 越界帧=1/12（判据需 ≥4）`，exit 0。
   与工作树 stdout 逐字相同；JSON `09_logs/qc_ep05_take4/mark_color_s020_anatomy.json`、`…_cheek.json`。`frame=` 一栏本身就是本轮要修的病灶：旧版两条线都印 `relief 38.0/xx` 而不说来源，读者必然当成同一帧。
-- 未随本轮交付：s020 的验收口径要从「`--control 402,300,40,54` 必须 PASS」改成「shade 脊定位 + px@thr」（见 0.5.27 首节勘误），这条改动落在项目侧 `G4_QC.md`，不改插件；s015 是否同样在可见颊长出脊仍在量测，坐实后才决定是否为「给隐藏侧写了疤的路径」单立 F69。
+- 未随本轮交付：s020 的验收口径要从「`--control 402,300,40,54` 必须 PASS」改成「shade 脊定位 + px@thr」（见 0.5.27 首节勘误），这条改动落在项目侧 `G4_QC.md`，不改插件；s015 是否同样在可见颊长出脊仍在量测，坐实后才决定是否为「给隐藏侧写了疤的路径」单立 F69。**（本条被 0.5.28 否证：见 F71，shade 脊 + px@thr 与 MC 共用同一个钉在关键帧取景上的窗口，转头后量到的是眼睛，因此它不是 s020 的替代口径而是同一个盲区；s020 的验收口径改为重开而不是改写。「单立 F69」的编号给了盒子漂移那条，路径假设实测否证。）**
+
+## 0.5.28 交付证据
+
+- 内容提交 `abaa13e837d935f84210691de597e470ecadc9ba`（`Refuse to certify a box that no longer holds the mark`，6 文件：`h3_mark_color.py`、`test_h3_mark_color.py`、`failure-modes.md`、`SKILL.md`、`README.md`、`plugin.json`）打注解 tag `v0.5.28`（tag 对象 `752da5537bc1c5054731216a286b1bb0f0131af5`），`git ls-remote` 核对 `refs/heads/main=abaa13e8…`、`refs/tags/v0.5.28=752da553…`、`refs/tags/v0.5.28^{}=abaa13e8…`，均已推 origin。
+- 测试先行：先跑 `test_h3_mark_color.py` 见 `KeyError: 'relief_floor'` 与两条 `MC-05` 缺失断言失败（无对照盒、与对照共塌），失败原因正是判据不存在；改后该文件 48 项全过（38 → 48），全库 `Ran 306 tests in 22.453s … OK`（0.5.27 是 296）。GREEN 阶段先有两条夹具错：`CREASE` 实测浮雕 29.0 未过 20 的地板、vid 侧留着沟使比值停在 0.518，先量出三种补丁浮雕（GOUGE 56.0 / CREASE 29.0 / 裸皮 0.0）再重建夹具，而不是调阈值。
+- ZIP：`dist/comfyui-studio-0.5.28.zip` 53 条目 326444 B，sha256 `f811ba94ec8a436cb01c386b1fa6ada72aa2775ebbb40600d84166d4b97365d4`。打包脚本 `09_logs/_pkg_studio_0528.py` 先断言 `git status --porcelain` 为空且索引文件集与 tag 完全相同（`added=[] removed=[]`，`tracked=72`），再按「首段为 `tests`、路径分段含 `.git`、`__pycache__`、`.DS_Store`」过滤（沿用 0.5.27 修正后的分段比较，不再用 `startswith('.git')`，故 `.github/workflows/ci.yml` 与 `.gitignore` 仍在包内），得 `zip_entries=53 skipped=19`。回读校验：条目序与白名单完全相同、11 个 CRLF 条目去 CR 后与工作树零差异（`byte_diffs=[]`）、包内 `^## F` 计数 71、`h3_mark_color.py` 含 `MC-05` 与 `"UNKNOWN": 3`、manifest 版本 0.5.28。
+- 安装：本地插件安装器回 `status complete`、`version 0.5.28`、`enabled true`；`cache/local/comfyui-studio/` 只剩 `0.5.28/`，`installed_plugins_v2.json` 的 `installPath` 指向它（`installedAt 2026-12-07T13:51:34.609Z`），`settings.json` 里 `comfyui-studio@local` 为 `true`；缓存内 `h3_mark_color.py` 22252 B、sha256 前缀 `a0c3ff14`、含 MC-05，缓存内库计数 71。
+- 已安装副本实战（不用工作树）：s018 take 4 用 F69 记录的那对盒，逐字 stdout 与退出码为
+  - `--box 494,286,36,32 --control 556,286,36,32 --trim 3.5 --samples 12` → `UNKNOWN frame=45 tone=clean/muted excess_a key/video 3.5/3.7 step 106.6/29.1 relief 43.0/17.5 净涨幅(已减对照) red=0.127 step=-1.512 relief=-0.451 对照自身 relief=0.858 盒内浮雕比=0.407 findings=MC-05 越界帧=9/12（判据需 ≥4）`，**exit 3**；
+  - 同一命令在 0.5.27 装机的输出是 `PASS`（JSON `mark_color_s018_v27.json`，同盒同控制同 trim 同 samples）。两次产物逐帧 code 计数：0.5.27 `MC-02×2 MC-04×2`（谁也到不了门槛 4）→ 0.5.28 `MC-02×2 MC-04×2 MC-05×5`；`越界帧` 从 4/12 变 9/12 是「带任一判据的帧」取并集的结果，MC-05 单独 5 帧已过门槛，判词由 `FAIL/PASS` 一律折成 `UNKNOWN` 是因为 `decide()` 里 MC-05 优先级压过涨幅判据，且 `worst` 改取比值最小的帧（n45 的 0.407 而不是最大涨幅帧）。
+  - 反向对照必须不动：s005 的核定盒对 `--box 572,490,70,70 --control 618,498,60,50` → `PASS frame=0 … relief 65.0/70.0 … 盒内浮雕比=1.077 findings=无 越界帧=1/12`，exit 0，与 0.5.26/0.5.27 的判词逐字相同——MC-05 只抓回落，不给已经在口的镜新增否决。
+- 已知遗留：`--control` 的 help 文案仍写「every finding is measured against this box's own change」，而 MC-05 是对照无关的（`test_a_collapse_is_claimed_without_needing_a_control_box` 钉住这点），留待下一版改一行；本节与本节上方那条 0.5.27 勘误、以及「0.5.28 小节排在 0.5.27 之前」的顺序修正都落在本证据提交（`v0.5.28` tag 与 ZIP 里是小节顺序未修正的版本，代码与文档正文一致）。s018 take 4 的 G4 判词、s020 验收口径重开属于项目侧 `D:/ShortDramas/order37/04_video/ep05/G4_QC.md`，不改插件。
