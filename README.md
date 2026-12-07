@@ -491,3 +491,15 @@ MIT
 - 勘误（不静默编辑上一条 0.5.25 的「未随本轮交付」）：其中「s005 …外观违设定，待写进 ep05 `G4_QC.md`」这一句被本轮量测推翻——`excess_a` 关键 4.5 / 成片 5.4、`step` 117.6→116.1、`relief` 65.0→70.0，对照盒涨幅 step 0.997 / relief 0.944，越界帧 1/12 判 **PASS**。真值不是「侧别合规、外观违设定」，而是「目视判错，外观与已签口径一致」；全过程与三次自我推翻见 0.5.26 首节。
 - 现场变化：12:3x `gpu_preflight.py` 由 REFUSE 转 **GO**（used 969，free 23607 ≥ need 23000 + headroom 512，holders `39996/32636/50548`）。投 take 4 前先把 take 3 交付物按原字节归档到 `04_video/ep05/_take3/`（s018 744057 B `6a9964a1…`、s020 685796 B `8f6a3d8b…`，与 `videos_manifest_ep05.json` 的 `video_sha256` 完全相同）并快照 `videos_manifest_ep05_take3.json`，因为 `generate_videos_ep05.py` 第 181 行 `shutil.copy2` 会就地覆盖同名成片。s018 take 4 已投：同 seed 5018、单变量=措辞（生产 spec `d88423cf…` ≠ take-3 manifest `acc4c833…`），`prompt_id=2cb28bd9-e0dd-4267-8de1-3408733264c1`，`/queue` 实测 `running 1`。
 - 未随本轮交付：s020 的整颊重绘候选（`03_keyframes/ep05/_cand/ep05_s020_repal.png`）需要 Qwen-Edit，与 H3 争同一张卡，必须等 s018 让出显存再跑；「否定式排他句压不住外观」仍无独立 F 号。
+
+## 0.5.27 交付证据
+
+- 内容提交 `90e84a8a8ac2ec68a26c90fda195e6ecbb6d2226`（`Report the gains an appearance verdict was judged on and name its frame`，6 文件：`h3_mark_color.py`、`test_h3_mark_color.py`、`failure-modes.md`、`SKILL.md`、`README.md`、`plugin.json`）打注解 tag `v0.5.27`（tag 对象 `55a8c3328679ad999feca9d42d52b94765e96e11`），`git ls-remote` 核对 `refs/heads/main=90e84a8a…`、`refs/tags/v0.5.27=55a8c332…`、`refs/tags/v0.5.27^{}=90e84a8a…`，均已推 origin。
+- 测试先行四断言：先跑 `test_h3_mark_color.py` 见 `Ran 38 tests … FAILED (failures=2, errors=2)`——两条 `KeyError: 'relief_gain'` / `KeyError: 'step_gain'`、两条 `AssertionError: 0 != 15` 与 `0 != 8`，失败原因正是缺字段与错选帧，不是笔误；改后同文件 38 项全过，全库 `Ran 296 tests in 32.418s … OK`（0.5.26 是 292）。
+- ZIP：`dist/comfyui-studio-0.5.27.zip` 53 条目 317126 B，sha256 `e73f5767e83f0531cdfa7942f9b202c49842b2a73b84ffd424177361e10dc6b6`。同一把断言先跑失败了一轮：过滤条件写 `r.startswith('.git')` 把 `.github/workflows/ci.yml` 与 `.gitignore` 一起排除，`removed` 报出这两项——改成按路径分段比较 `.git` 后 `added==[]`、`removed==[]` 才打包。53 项去 CR 后与工作树零差异、与工作树对 tag 的差异为零。库内 `^## F` 计数 68。
+- 安装：本地插件安装器回 `status complete`、`version 0.5.27`、`enabled true`；`cache/local/comfyui-studio/` 只剩 `0.5.27/`，`installed_plugins_v2.json` 的 `installPath` 指向它（`installedAt 2026-12-07T13:11:32.695Z`），`settings.json` 里 `comfyui-studio@local` 为 `true`；缓存内 `h3_mark_color.py` 19360 B、sha256 前缀 `9fed8b1e`。
+- 已安装副本实战（不用工作树）：两条命令只差 `--control`，逐字 stdout 与退出码为
+  - `--control 402,300,40,54` → `FAIL frame=30 … relief 38.0/111.0 净涨幅(已减对照) red=3.021 step=0.538 relief=2.397 对照自身 relief=0.524 findings=MC-04 越界帧=11/12（判据需 ≥4）`，exit 1；
+  - `--control 348,352,40,44` → `PASS frame=23 … relief 38.0/75.0 净涨幅(已减对照) red=3.0 step=0.445 relief=1.051 对照自身 relief=0.923 findings=无 越界帧=1/12（判据需 ≥4）`，exit 0。
+  与工作树 stdout 逐字相同；JSON `09_logs/qc_ep05_take4/mark_color_s020_anatomy.json`、`…_cheek.json`。`frame=` 一栏本身就是本轮要修的病灶：旧版两条线都印 `relief 38.0/xx` 而不说来源，读者必然当成同一帧。
+- 未随本轮交付：s020 的验收口径要从「`--control 402,300,40,54` 必须 PASS」改成「shade 脊定位 + px@thr」（见 0.5.27 首节勘误），这条改动落在项目侧 `G4_QC.md`，不改插件；s015 是否同样在可见颊长出脊仍在量测，坐实后才决定是否为「给隐藏侧写了疤的路径」单立 F69。
