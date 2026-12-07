@@ -32,6 +32,15 @@ whole calibration round when a box meant for the scar landed on the eyebrow-temp
 Place boxes on a coordinate grid over the actual frames first. The `--trim` window is mandatory too: a box
 anchored to the keyframe stops being on the anatomy once the head has moved out of frame, and averaging
 those frames in measures nothing.
+
+A control box carries the same hazard one level up, and ep05 s020 showed it on 2026-12-07. The same twelve
+frames of the same shot gave FAIL MC-04 at 11/12 against an eye-corner/nose-bridge control and PASS at 1/12
+against a bare-cheek box, because the nose bridge does not soften and sharpen the way skin does while the
+cheek box rose *higher* than the scar box (relief gain 3.3-5.7 against 1.2-3.3) once the mouth swept into it.
+A control that is clean in the keyframe is not necessarily clean at frame 83. So check the control's own
+`control_relief_gain` series before trusting either verdict, and treat a control-sensitive MC-04 as
+undecidable by this ruler: fall back to the rulers that need no reference, i.e. count the elongated dark
+ridge inside the corridor directly (`medianBlur` shade field, per-shot) and gate on that.
 """
 
 from __future__ import annotations
@@ -201,6 +210,8 @@ def grade(key_bgr: np.ndarray, vid_bgr: np.ndarray, box, tol: dict = TOL, contro
             "key": key, "video": cur, "key_tone": tone(key, tol), "video_tone": tone(cur, tol),
             "key_step": round(step_key, 1), "video_step": round(step_vid, 1),
             "key_relief": round(relief_key, 1), "video_relief": round(relief_vid, 1),
+            "red_gain": round(red_gain, 3), "step_gain": round(step_gain, 3),
+            "relief_gain": None if relief_gain is None else round(relief_gain, 3),
             "control": ctl, "control_step_gain": None if ctl_step is None else round(ctl_step, 3),
             "control_relief_gain": None if ctl_relief is None else round(ctl_relief, 3),
             "findings": findings}
@@ -243,15 +254,21 @@ def default_floor(samples: int) -> int:
 
 
 def decide(reports: list[dict], floor: int) -> dict:
-    """Fold the per-frame reports into one verdict; MC-03 never fails, it only means nothing was measured."""
+    """Fold the per-frame reports into one verdict; MC-03 never fails, it only means nothing was measured.
+
+    The reported frame is the biggest drift among the indicted frames, or among all frames when nothing
+    indicts, so two runs over the same frames name the same frame even when one of them passes. Picking the
+    first indicted frame instead made a FAIL line and a PASS line print different frames as if they were one
+    measurement (see DecideTests, ep05 s020).
+    """
     counts: dict[str, int] = {}
     for r in reports:
         for code in {f["code"] for f in r["findings"]} - {"MC-03"}:
             counts[code] = counts.get(code, 0) + 1
     codes = sorted(c for c, n in counts.items() if n >= floor)
-    worst = next((r for r in reports if any(f["code"] in codes for f in r["findings"])), None)
-    if worst is None:
-        worst = next((r for r in reports if r["verdict"] == "UNKNOWN"), None) or reports[0]
+    indicted = [r for r in reports if any(f["code"] in codes for f in r["findings"])]
+    pick = indicted or [r for r in reports if r["verdict"] == "UNKNOWN"] or reports
+    worst = max(pick, key=lambda r: max(r.get("relief_gain") or 0.0, r.get("step_gain") or 0.0))
     verdict = ("FAIL" if codes else
                "UNKNOWN" if all(r["verdict"] == "UNKNOWN" for r in reports) else "PASS")
     return {"verdict": verdict, "codes": codes, "worst": worst,
@@ -319,12 +336,14 @@ def main(argv: list[str] | None = None) -> int:
     folded = decide(reports, floor)
     worst = folded["worst"]
     emit(f"{Path(args.video).name} box={box} control={control} frames={want} → {folded['verdict']}"
-         f" tone={worst.get('video_tone')}/{worst.get('key_tone')}"
+         f" frame={worst.get('frame')} tone={worst.get('video_tone')}/{worst.get('key_tone')}"
          f" excess_a key/video {worst.get('key', {}).get('excess_a', 0):.1f}/"
          f"{worst.get('video', {}).get('excess_a', 0):.1f}"
          f" step {worst.get('key_step', 0):.1f}/{worst.get('video_step', 0):.1f}"
          f" relief {worst.get('key_relief', 0):.1f}/{worst.get('video_relief', 0):.1f}"
-         f" 对照涨幅 step={worst.get('control_step_gain')} relief={worst.get('control_relief_gain')}"
+         f" 净涨幅(已减对照) red={worst.get('red_gain')} step={worst.get('step_gain')}"
+         f" relief={worst.get('relief_gain')}"
+         f" 对照自身 relief={worst.get('control_relief_gain')}"
          f" findings={','.join(folded['codes']) or '无'}"
          f" 越界帧={folded['fail_frames']}/{len(reports)}（判据需 ≥{floor}）")
     if args.json:

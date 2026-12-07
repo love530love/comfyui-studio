@@ -26,6 +26,17 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 同一批帧，换对照盒就从 FAIL 变 PASS（0.5.27）
+
+0.5.26 给 ep05 s020 签了一条 take 4 硬判据：`--box 348,300,40,54 --control 402,300,40,54` 必须 PASS。本轮要照它验收，先做的却是把两个盒画到坐标网格上看——结果判据本身塌了：**疤盒没错，对照盒压在内眼角与鼻梁上**；换成真裸颊盒，同一份成片同一批 12 帧从 `FAIL MC-04 越界帧=11/12` 变成 `PASS 越界帧=1/12`。这条尺子当时给不出结论，而且它的输出行还让两次运行看起来在互相矛盾地测量同一个东西。
+
+- **F67 对照盒自己会漂**。逐帧序列（`_qc_ep05_take4/mark_color_s020_*.json`）：疤盒 relief 38.0→44/64/67/75/111/123.8/120.4/117.4/112.4/115.0/113.4/114.0；鼻梁对照自身涨幅仅 0.52–1.16（硬结构不随皮肤软化/锐化，吸收不了共模 ⇒ 过判），裸颊对照自身涨幅 **0.85–5.69**，比疤盒自己的 1.17–3.26 还高（转头后口角 `(371,388,49,12) shade 52` 扫进对照盒下沿 ⇒ 漏判）。规则改成：**对照涨幅不低于被测盒即「本尺不可判」**，既不签 PASS 也不签 FAIL，改挂不需要参照的尺（`medianBlur(gray,41)` shade 场按走廊数细长暗脊 + px@thr）。s020 的 shade 脊定位已经给出独立证据：关键帧 thr≥5 时疤盒内无脊，成片 n40 `(346,297,48,23) shade 43.65 area 577`、n80 41.9、n120 41.4 且随头转向左移。
+- **F68 打印口径在骗人**。两条运行的头一行分别印 `relief 38.0/75.0` 与 `relief 38.0/44.4`，看着像"换了对照盒会改变被测盒的读数"。查源码才定案：`decide()` 的 `worst` 是**单个**报告——FAIL 时取第一个带 code 的帧（n23），PASS 时回落到 `reports[0]`（n0），两个数字从来不是同一帧；而真正参与判决的 `red_gain`/`step_gain`/`relief_gain` 三个差值当时**没写进 JSON**，只落了对照盒自己的涨幅，复核必须手算。
+- 修法（工具侧，测试先行）：`grade()` 返回 `red_gain`/`step_gain`/`relief_gain`（无对照时 `relief_gain=null`）；`decide()` 的 `worst` 改成「被控帧里漂移最大者，全 PASS 时整窗漂移最大者」，PASS/FAIL 因此指向同一帧；输出行带上 `frame=` 与「净涨幅(已减对照) red/step/relief」；模块 docstring 写死「A control that is clean in the keyframe is not necessarily clean at frame 83」。四条新测试先 RED（两条 `KeyError: 'relief_gain'/'step_gain'`、两条 `AssertionError: 0 != 15/8`）再 GREEN。
+- 文档侧：MC 闸一节的示例命令换成 s005 那对在 6/12/21/41 四种密度下恒 PASS 的盒，并点名 s020 原盒不可照抄；新增一条「对照盒要在每一帧都还在同一类组织上，只在关键帧上看着干净不算」；冲突排查顺序改成 F63→F64→F67；验收清单要求逐帧比 `relief_gain` 与 `control_relief_gain`。库 66 → 68 条。
+- 勘误（不静默编辑上一条 0.5.26 的现场账）：其中「**s020 由此拿到 take 4 的第二把独立尺**：整颊重绘后 `--control 402,300,40,54` … 必须 PASS」一句作废——该对照盒按 F67 不可用，且"必须 PASS"可被一个污染的对照满足。s020 的缺陷本身仍然成立（首帧无脊、成片有脊，shade 41–44、area 557–637），但它的根因线索在文本侧：这条 plan 为**本不该露疤**的 `image-right` 镜写了完整路径 `one old pale healed scar on his left cheek running from below the eye toward the jaw`，而成片那道脊正好落在 x320–394 / y297–325，即"below the eye toward the jaw"——DD-20「提及即画」的正面样本。ep05 14 份 plan 的提及计数：s007 1 次无路径、s016 0 次、s015 3 次带路径、s020 2 次带路径。s015 是否同样长脊尚未量测（在跑），因此这条**只算单镜坐实 + 待验关联**，暂不立 F 编号，也不据此改文本重渲。
+- 本机 `Ran 296 tests in 32.418s … OK`（0.5.26 是 292），`tests/test_h3_mark_color.py` 34 → 38 项。
+
 ## 目视说「深红斜痕」，量测说「口径一致」（0.5.26）
 
 ep05 s005 的 G4 判词写着「目视明确、量测不支持」——颊上一道饱和暗红的斜杠，而 `h3_mark_side.py` 只管侧别、答不了外观。本轮补上外观尺 `h3_mark_color.py`，结果尺子自己被推翻三次，最后**目视被判错**：那道线在红度、台阶、浮雕三项上相对已签关键帧都没有超出对照盒的涨幅，与口径 `a muted beige-grey crease level with the skin` 一致，s005 不需要重绘。

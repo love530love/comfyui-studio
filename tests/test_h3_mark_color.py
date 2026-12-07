@@ -130,9 +130,16 @@ class AnchorTests(unittest.TestCase):
             mc.cheek_stats(img.astype(np.float32), BOX)
 
 
-def rep(*codes):
+def rep(*codes, relief_gain=None, step_gain=None, frame=None):
     """A per-frame report shaped like grade()'s, carrying only what decide() reads."""
-    return {"findings": [{"code": c} for c in codes], "verdict": "FAIL" if codes else "PASS"}
+    out = {"findings": [{"code": c} for c in codes], "verdict": "FAIL" if codes else "PASS"}
+    if relief_gain is not None:
+        out["relief_gain"] = relief_gain
+    if step_gain is not None:
+        out["step_gain"] = step_gain
+    if frame is not None:
+        out["frame"] = frame
+    return out
 
 
 class DecideTests(unittest.TestCase):
@@ -158,6 +165,26 @@ class DecideTests(unittest.TestCase):
     def test_a_window_that_never_decoded_is_unknown_not_clean(self):
         reports = [{"verdict": "UNKNOWN", "findings": [{"code": "MC-03"}]} for _ in range(3)]
         self.assertEqual(mc.decide(reports, 2)["verdict"], "UNKNOWN")
+
+    def test_the_worst_frame_is_the_biggest_drift_even_when_nothing_indicts(self):
+        """A clean window still has to name the frame a reviewer should look at.
+
+        Measured 2026-12-07 on ep05 s020: the same twelve frames printed relief 38.0->75.0 with an anatomy
+        control and 38.0->44.4 with a cheek control, because the FAIL line quoted the first indicted frame
+        while the PASS line quoted frame 0. The two numbers were never the same frame, which read like a
+        contradiction between two runs instead of a difference between two boxes.
+        """
+        reports = [rep(frame=0, relief_gain=1.10), rep(frame=8, relief_gain=1.20),
+                   rep(frame=15, relief_gain=4.00), rep(frame=23, relief_gain=1.05)]
+        got = mc.decide(reports, 2)
+        self.assertEqual(got["verdict"], "PASS")
+        self.assertEqual(got["worst"]["frame"], 15)
+
+    def test_among_indicted_frames_the_worst_is_the_strongest(self):
+        reports = [rep("MC-04", frame=0, relief_gain=1.40), rep("MC-04", frame=8, relief_gain=3.20)]
+        got = mc.decide(reports, 2)
+        self.assertEqual(got["verdict"], "FAIL")
+        self.assertEqual(got["worst"]["frame"], 8)
 
 
 class FloorTests(unittest.TestCase):
@@ -241,6 +268,23 @@ class ControlTests(unittest.TestCase):
         report = mc.grade(img, img, self.SCAR, control=self.CTRL)
         self.assertEqual(report["control_box"], list(self.CTRL))
         self.assertIn("control", report)
+
+    def test_the_gain_that_indicted_is_on_the_report_not_only_in_the_threshold(self):
+        key = patch(SKIN, size=(120, 60))
+        vid = patch(SKIN, [(28, 6, 31, 54, GOUGE)], size=(120, 60))
+        hit = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertIn("MC-04", [f["code"] for f in hit["findings"]])
+        self.assertGreaterEqual(hit["relief_gain"], mc.TOL["relief_gain"])
+        miss = mc.grade(key, key, self.SCAR, control=self.CTRL)
+        self.assertLess(miss["relief_gain"], mc.TOL["relief_gain"])
+
+    def test_the_step_gain_that_indicted_is_on_the_report_too(self):
+        key = cv2.GaussianBlur(patch(SKIN, self.SCAR_STAMP + self.CTRL_STAMP, size=(120, 60)), (0, 0), 4.0)
+        vid = cv2.GaussianBlur(patch(SKIN, self.SCAR_STAMP + self.CTRL_STAMP, size=(120, 60)), (0, 0), 4.0)
+        vid[:, :60] = patch(SKIN, self.SCAR_STAMP, size=(120, 60))[:, :60]
+        report = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertIn("MC-02", [f["code"] for f in report["findings"]])
+        self.assertGreaterEqual(report["step_gain"], mc.TOL["step_gain"])
 
 
 @unittest.skipIf(cv2 is None, "cv2 needed for colour patches")
