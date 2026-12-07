@@ -37,7 +37,16 @@ IMAGE_SIDE_RE = re.compile(
     r"|image[-\s](?:left|right)|frame[-\s](?:left|right)|(?:画面|镜头)(?:左|右)",
     re.I,
 )
-PLAN_TEXT_KEYS = ("summary_text", "invariants", "shots", "style")
+PLAN_TEXT_KEYS = ("summary_text", "invariants", "shots", "style", "subjects", "retention")
+_SCAR_TOKEN = r"(?:\bscar(?:red|s)?\b|疤)"
+_CHEEK = r"(?:\bcheekbone\b|\bcheeks?\b|颊)"
+_MARKISH = r"(?:" + _SCAR_TOKEN + r"|\bmarks?\b|\bbare\b|\bclean\b|\bsmooth\b|\bskin\b|痕|光滑|干净)"
+# A cheek and a mark have to share a sentence. ep05 s010 says "no mark of any kind" about a document
+# pouch and "his cheeks and jaw" about rain, two sentences apart; pairing them across a period asked
+# that shot for a facing no cheek in it can use.
+_CLAUSE = r"[^.\n]{0,140}?"
+MARK_REF_RE = re.compile(
+    _SCAR_TOKEN + r"|" + _CHEEK + _CLAUSE + _MARKISH + r"|" + _MARKISH + _CLAUSE + _CHEEK, re.I)
 
 
 class MarkSideError(ValueError):
@@ -88,9 +97,25 @@ def _plan_text(plan: dict) -> str:
     return "\n".join(chunks)
 
 
-def audit(text: str, features: list[dict], shot_id: str, facing: str | None) -> list[dict]:
+def in_scope(text: str, features: list[dict], anchor_texts: dict) -> bool:
+    """Does this shot actually claim the mark? A global --mark must not invent a claim.
+
+    Two ways in: the plan names the mark outright, or it puts a cheek and a mark word in the same
+    sentence ("the cheek shown to camera keeps no mark"); a cheek mentioned beside rain does not
+    claim anything. The other way is a subject anchored to a character whose own appearance carries
+    the mark noun — the compiler pastes that text into the prompt, so the rendered shot claims the
+    mark even when the plan never mentions it.
+    """
+    if MARK_REF_RE.search(text or ""):
+        return True
+    nouns = {str(f.get("noun") or "mark").lower() for f in features}
+    return any(noun in (body or "").lower() for body in anchor_texts.values() for noun in nouns)
+
+
+def audit(text: str, features: list[dict], shot_id: str, facing: str | None,
+          anchor_texts: dict | None = None) -> list[dict]:
     """Flag image-space wording about a body-side mark; without a facing nothing was resolved."""
-    if not features:
+    if not features or not in_scope(text, features, anchor_texts or {}):
         return []
     image_wording = bool(IMAGE_SIDE_RE.search(text or ""))
     if not facing:
@@ -139,9 +164,14 @@ def main() -> int:
         side, _, rest = item.partition("=")
         noun, _, path = rest.partition("/path=")
         marks.append({"side": side.strip(), "noun": noun.strip(), "path": path.strip()})
+    anchors = {}
     if args.anchors:
-        anchors = yaml.safe_load(Path(args.anchors).read_text(encoding="utf-8")) or {}
-        marks = marks + load_marks(anchors, [])
+        raw = yaml.safe_load(Path(args.anchors).read_text(encoding="utf-8")) or {}
+        for group in ("characters", "props", "scenes"):
+            for name, entry in (raw.get(group) or {}).items():
+                if isinstance(entry, dict):
+                    anchors[name] = str(entry.get("appearance") or entry.get("description") or "")
+        marks = marks + load_marks(raw, [])
     if not marks:
         raise SystemExit("没有身体标记可核对：anchors 里没有 marks: 块，也没传 --mark")
 
@@ -149,7 +179,9 @@ def main() -> int:
     for path in args.plans:
         plan = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         shot = plan.get("shot") or Path(path).stem
-        findings = audit(_plan_text(plan), marks, shot, plan.get("face_facing"))
+        used = {s.get("anchor") for s in plan.get("subjects") or [] if s.get("anchor")}
+        scope_text = {k: v for k, v in anchors.items() if k in used}
+        findings = audit(_plan_text(plan), marks, shot, plan.get("face_facing"), scope_text)
         blocked += bool(findings)
         reports.append({"shot": shot, "file": str(path), "facing": plan.get("face_facing"),
                         "clauses": [prescribe(m, plan["face_facing"])["clause"]

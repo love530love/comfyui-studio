@@ -145,11 +145,14 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/h3_mark_side.py \
   <project_root>/01_series/continuity/prompt6_plans/ep05_s016.yaml \
+  --anchors <project_root>/01_series/continuity/prompt6_anchors.yaml \
   --mark 'left=scar/path=below the eye toward the jaw' \
   --json <project_root>/09_logs/mark_side_ep05.json
 ```
 
-  `--mark` 不是可选项：锚点里的疤位是散文（`prompt6_anchors.yaml` 的人物描述），不是 `marks:` 结构块，不传就整工具直接退出、一镜都不核（F60 同族）。
+  `--mark` 不是可选项：锚点里的疤位是散文（`prompt6_anchors.yaml` 的人物描述），不是 `marks:` 结构块，不传就整工具直接退出、一镜都不核（F60 同族）。`--anchors` 也不是可选项：ep05 s009 的 plan 文本既无 scar 也无 cheek，疤是随 chenmo 锚点抄进提示词的，只传 `--mark` 会漏判这一镜。
+
+  只有真主张标记的镜才进判定（F61）：文本点名 scar/疤，或 cheek 与标记词落在同一句；或主体的 anchor 角色外观自带标记名。背影、纸上钢笔字、硬币、文件袋那类镜回 OK 的含义是「无主张，无需判定」，不是「侧别已核」——反过来给它们补 `face_facing` 只会让工具去派生一句描述不存在的疤。
 
   ep05 十个已交付关键帧实测（`09_logs/_qc_ep05_g4/ep05_scar_side_sheet.png`）：鼻尖朝画左 ⇒ 镜头见左颊（s004、s009 都渲对了）；朝画右 ⇒ 见右颊（s016/s018/s020 把疤画在朝向镜头的那颊，三次重渲都是措辞 bug）。未声明朝向的镜判 **MS-02 阻断**，不给默认值——两种默认都会把标记落在错颊。锚点写死解剖侧而关键帧落在可见侧时，覆盖句写在 plan 的 `features:`，不改锚点（F44）。
 - **plan 文本与 canonical 帧同源同验**：写/改 plan 的固定顺序是 ①先算 canonical 的 sha ②原生分辨率看 canonical 本体（不是候选帧、不是缩略瓦片）③句子只描述第 ② 步看到的东西。sha 绑 A 帧、句子写 B 帧时编译器与哈希校验全都绿灯（ep04 s013 实例）；要按候选帧写词，就先晋升再改词。数量词与"无物"断言最容易失真（灯管条数要数、"nothing in the foreground" 得看底角）。

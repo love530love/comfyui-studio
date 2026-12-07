@@ -26,12 +26,24 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 一条全局 `--mark` 替镜头编造出主张（0.5.25）
+
+F60 的修法只修了「没判就报通过」，0.5.24 装好后我照自己写的说法去补 `face_facing`，才发现它同时犯了反方向的错：`--mark` 是全局参数，`audit()` 见 `features` 非空就开判，于是背影镜、钢笔字、硬币、文件袋全部被算成「带身体标记未声明朝向」。ep05 报的 `blocked=12` 里只有 7 条是真的。
+
+- 勘误：本 README 与 `failure-modes.md` F60 里「改后 ep05 由 14/14「OK」变 blocked 12」「逐镜补 `face_facing` 才归零」两句，数字是 0.5.24 已安装副本的真实输出（留档不改），但按它补要动 12 份 plan。真值是 **7**：s004/s005/s007/s008/s009/s015/s016。s001/s003/s010/s011/s012 没有标记主张，补朝向只会让工具去教写镜的人描述一枚那镜里不存在的疤。
+- 修法：`audit()` 前加 `in_scope()`，两条进入路径——文本主张（点名 scar/疤，或 cheek 与标记词同句共现）与锚点主张（主体 anchor 的角色外观自带标记名，编译期会抄进提示词）。入册 **F61**。
+- 第二刀：cheek 词单独共现不够，s010 唯一的 cheek 句讲雨水、"no mark of any kind" 讲文件袋，两句之间必须断句才算。配对限在 `[^.\n]{0,140}?` 内，12 → 8 → 7 两次收敛都在这一步。
+- 途中自己踩的正则坑入册 **F62**：拼接交替常量时漏 `(?:)` 分组，`_MARKISH` 尾部的 bare/clean/skin/痕 各成独立分支，作用域不报错地反弹回 12。修法给三段常量各自分组，并用 `test_bare_and_skin_alone_never_open_a_scope` 钉住「单独出现必须不匹配」——这类缺陷只会变宽不会变响，反向用例是唯一拦得住它的东西。
+- 现场账：7 镜补 `face_facing`（s004/s005/s008/s009 `image-left`，s007/s015/s016 `image-right`），14 份 plan 重新编译后 `prompt` 与 `prompt_sha256` 逐字节相同（`prompt_identical=14 changed=0`），落盘 `_pf_facing/`；最终 `plans=14 blocked=0`，逐镜结论 `_qc_ep05_markside_final.json`。
+- 朝向的依据（不是猜）：s005 plan 自陈「turned down toward the left of the frame so that his left cheek shows」，s008「three-quarter profile toward the left of the frame」；s007/s016 断言「朝向镜头那颊是干净皮肤」，只有 `image-right` 能让这句成立（左颊在背面）；s015「clean right profile」是几何强制——相机在主体右侧时主体的正前方必然落在画面右；s004/s009 用 12-06 的鼻向十镜表 `_qc_ep05_g4/ep05_scar_side_sheet.png`，那两镜渲染本就正确。
+- 测试先行：`tests/test_h3_mark_side.py` 新增 `ClauseScopeTests` 8 条，先跑出 `Ran 32 … FAILED (failures=3)`（雨水 cheek、跨句配对、s010 审计），分组修正后 `Ran 33 … OK`；全量 250 → 258 条全绿。库 60 → 62 条。
+
 ## 14/14 全过，其实什么都没判（0.5.24）
 
 `h3_mark_side.py` 的 MS-02 挂在症状检测后面：`audit()` 首行 `if not features or not IMAGE_SIDE_RE.search(text): return []`，而 DD-14 之后产线强制把疤写成解剖侧，画面侧向词永不出现，朝向检查随之失效。ep05 14 份 plan 全部回 `blocked=0`，读起来像侧别已核，实际没有一份声明 `face_facing`——`SKILL.md` 第 150 行承诺的行为与代码相反。差点以「MS-02 已通过」写进全队通报。
 
 - 修法：顺序改为「有标记 → 必须先有朝向 → 才谈措辞」。`features` 为空仍直接过；有标记而无 `face_facing` 一律 MS-02（block），detail 按是否命中画面侧向词分两句。入册 **F60**，库 59 → 60 条。
-- 现场账：改后 ep05 由 14/14「OK」变 **blocked 12**。补 s018 `face_facing: front`、s020 `face_facing: image-right` 后两镜归零，派生出可验收断言——s018「疤落在画面右侧那颊（他的左颊）」、s020「朝向镜头那颊必须干净，疤留在背面不可见」。
+- 现场账：改后 ep05 由 14/14「OK」变 **blocked 12**（勘误：12 里只有 7 条真有标记主张，见 0.5.25 首节）。补 s018 `face_facing: front`、s020 `face_facing: image-right` 后两镜归零，派生出可验收断言——s018「疤落在画面右侧那颊（他的左颊）」、s020「朝向镜头那颊必须干净，疤留在背面不可见」。
 - 该键对渲染是惰性的：`h3_prompt6.py` 不读 `face_facing`，两份 plan 编译产物改前改后逐字节相同（s018 8539 B、s020 7495 B），已用 `diff` 证明，不需要因此重渲。
 - `--mark` 从可选项变成必需：锚点里的疤位是散文（`prompt6_anchors.yaml` 的人物描述）而非 `marks:` 结构块，不传就整工具直接退出。SKILL.md 的示例命令已补上，之前那条照抄会失败。
 - 本轮**没能**立起来的三条（都是负结果，写下来免得有人再试）：QC venv 的 `mediapipe 0.10.31` 是阉割版，只有 `Image/ImageFormat/tasks`，`mp.solutions.face_mesh` 不存在，`tasks.python.vision` 也 import 不到，脸网格路线不通；cv2 Haar 眼框在 24 张关键帧上 11 张 `no_face`、9 张框内 0 眼（合计 20 张不可判），只有 s008/s019 单眼、s010/s018 双眼可用（s018 eyes=2、skew −0.006 ⇒ front）；把全局皮肤峰值当疤来定位侧别是错的，`rel_x` 五镜全在 ±1 个连通域宽度以外，固定颊窗在 s018 上量到 1406 px 而该镜疤的真实量级是几十 px，法线偏移探针 d∈{−8..+8} 峰值恒定 106 不随 d 落点——那是脸轮廓压亮背景，不是线。**因此 s018 的 take 4 杠杆仍是措辞单变量，不改判为像素侧。**
@@ -430,6 +442,6 @@ MIT
 - `dist/comfyui-studio-0.5.24.zip` 52 条目，与 0.5.23 文件集逐名对齐（`missing`/`extra` 均为空），无目录项、不含 `tests/`、无 `__pycache__`、无 `.pytest_cache`，大小 290688，sha256 `829f94a2f3943aeedfa4b066bef4b0c9d49bfdd2dd552fc7fc12e348dbd0c8ef`；52 文件去 CR 后与工作树逐字节一致（差异 0 个），清单版本 `0.5.24`，库内 `^## F` 计数 60。
 - 与 tag 的逐文件比对：52 项里只有 `README.md` 不同——本 README 的 0.5.24 散文节没进内容提交，随本证据提交落地，所以 tag 里的 README 没有这一节（0.5.23 是把散文放内容提交的，本轮次序不同，如实记下）。`h3_mark_side.py`、`SKILL.md`、`failure-modes.md`、`plugin.json` 与 `v0.5.24` 全同，产物行为可从 tag 复现。
 - 本地插件安装器重装回 `status complete`、`version 0.5.24`、`enabled true`；安装记录 `installPath` 指向 `cache/local/comfyui-studio/0.5.24`，缓存目录只剩 `0.5.24` 一个，其中 `h3_mark_side.py` 7911 B 与工作树逐字节一致（sha256 前缀 `d76d2a65`），`tests/` 未落进缓存。
-- 实战回执用**已安装副本**跑，不用工作树：`cache/local/comfyui-studio/0.5.24/…/h3_mark_side.py` 对 ep05 的 14 份 plan 加 `--mark 'left=scar/path=below the eye toward the jaw'`，输出 `plans=14 blocked=12`、`ep05_s018: facing=front OK`、`ep05_s020: facing=image-right OK`，其余 12 镜逐条给 `fix: 在 plan 里加 face_facing: …`，逐镜结论落 `order37/09_logs/_qc_ep05_markside_installed.json`。
+- 实战回执用**已安装副本**跑，不用工作树：`cache/local/comfyui-studio/0.5.24/…/h3_mark_side.py` 对 ep05 的 14 份 plan 加 `--mark 'left=scar/path=below the eye toward the jaw'`，输出 `plans=14 blocked=12`、`ep05_s018: facing=front OK`、`ep05_s020: facing=image-right OK`，其余 12 镜逐条给 `fix: 在 plan 里加 face_facing: …`，逐镜结论落 `order37/09_logs/_qc_ep05_markside_installed.json`（该 12 含 5 条由全局 `--mark` 编造的主张，真值 7，见 0.5.25 首节勘误）。
 - `--mark` 已成硬前置（本轮实测确认，非推断）：同一份已安装脚本不带 `--mark`/`--anchors` 跑单镜，直接回 `没有身体标记可核对：anchors 里没有 marks: 块，也没传 --mark` 且 exit 1——正是"旧示例命令照抄会失败"的证据。
 - 未随本轮交付：剩余 12 镜的 `face_facing` 要按各自 G3 signed 首帧逐镜核定，脚本不猜；「否定式排他句压不住外观」仍无独立 F 编号（F57 只覆盖"否定即画出"半侧），等 take 4 出证据再定。
