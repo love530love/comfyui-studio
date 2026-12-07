@@ -382,3 +382,11 @@ python -m unittest discover -s tests -v
 ## 许可
 
 MIT
+
+## 0.5.22 交付证据
+
+- 内容提交 `ec96a00`（`Fix gpu_preflight treating an idle card as an error`）打上注解 tag `v0.5.22`，`main` 与 tag 均已推 origin。
+- 本机 `Ran 222 tests in 28.492s / OK`（0.5.21 是 219，多出 3 条即 `SmiTests`）。
+- `dist/comfyui-studio-0.5.22.zip` 52 条目（文件集与 0.5.21 逐一对齐，无目录项、不含 `tests/`），大小 277491，sha256 `d5a07a20be4b9accd33560b7af18b060c97d11d9cd842df2d666c91b56c2e906`；zip 内 `gpu_preflight.py` / `failure-modes.md` / `plugin.json` 去 CR 后与工作树逐字节一致，清单版本 `0.5.22`，库内 `^## F` 计数 53。
+- 本地插件安装器重装回 `status complete`、`version 0.5.22`、`enabled true`；安装记录 `installPath` 指向 `cache/local/comfyui-studio/0.5.22`，缓存目录只剩 `0.5.22` 一个，其中 `failure-modes.md` 的 F 计数同样是 53、`gpu_preflight.py:69` 带 `allow_empty`。
+- 实战回执：同一次补渲里 `gpu_preflight.py --need 23000` 输出 `GO: used 779 leaves free 23797 >= need 23000 + headroom 512  holders=[39996, 73700]`——空闲态不再 `UNKNOWN`，且点名了占用者。
