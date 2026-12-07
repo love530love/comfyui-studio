@@ -444,4 +444,15 @@ MIT
 - 本地插件安装器重装回 `status complete`、`version 0.5.24`、`enabled true`；安装记录 `installPath` 指向 `cache/local/comfyui-studio/0.5.24`，缓存目录只剩 `0.5.24` 一个，其中 `h3_mark_side.py` 7911 B 与工作树逐字节一致（sha256 前缀 `d76d2a65`），`tests/` 未落进缓存。
 - 实战回执用**已安装副本**跑，不用工作树：`cache/local/comfyui-studio/0.5.24/…/h3_mark_side.py` 对 ep05 的 14 份 plan 加 `--mark 'left=scar/path=below the eye toward the jaw'`，输出 `plans=14 blocked=12`、`ep05_s018: facing=front OK`、`ep05_s020: facing=image-right OK`，其余 12 镜逐条给 `fix: 在 plan 里加 face_facing: …`，逐镜结论落 `order37/09_logs/_qc_ep05_markside_installed.json`（该 12 含 5 条由全局 `--mark` 编造的主张，真值 7，见 0.5.25 首节勘误）。
 - `--mark` 已成硬前置（本轮实测确认，非推断）：同一份已安装脚本不带 `--mark`/`--anchors` 跑单镜，直接回 `没有身体标记可核对：anchors 里没有 marks: 块，也没传 --mark` 且 exit 1——正是"旧示例命令照抄会失败"的证据。
-- 未随本轮交付：剩余 12 镜的 `face_facing` 要按各自 G3 signed 首帧逐镜核定，脚本不猜；「否定式排他句压不住外观」仍无独立 F 编号（F57 只覆盖"否定即画出"半侧），等 take 4 出证据再定。
+- 未随本轮交付：剩余 12 镜的 `face_facing` 要按各自 G3 signed 首帧逐镜核定（0.5.25 更正：真需核定的是 7 镜，已全部落盘），脚本不猜；「否定式排他句压不住外观」仍无独立 F 编号（F57 只覆盖"否定即画出"半侧），等 take 4 出证据再定。
+
+## 0.5.25 交付证据
+
+- 内容提交 `4049705`（`Scope mark-side audit to shots that actually claim the mark`，6 文件 +196/−10）打注解 tag `v0.5.25`（tag 对象 `e66ffd87`），两者已推 origin，`git ls-remote` 核对 `refs/heads/main=4049705f…`、`refs/tags/v0.5.25=e66ffd87…`。
+- 测试先行留痕：`ClauseScopeTests` 8 条首跑 `Ran 32 … FAILED (failures=3)`（雨水 cheek、跨句配对、s010 审计三条全红），分组修复过程中另有一次 `failures=5` 并伴随现场 `blocked` 从 7 反弹到 12，两段原始输出都进台账。全量 `Ran 258 tests … OK`（0.5.24 是 250）。
+- `dist/comfyui-studio-0.5.25.zip` 52 条目，与 0.5.24 文件集逐名对齐（`missing`/`extra` 均空），无目录项、不含 `tests/`、无 `__pycache__`、无 `.pytest_cache`，大小 295896，sha256 `d0d363e7eff68373aff4b29999dd3df9fffce0b8bf662bb03f44b75e94332502`；52 文件去 CR 后与工作树逐字节一致（差异 0），清单版本 `0.5.25`，库内 `^## F` 计数 62。
+- 与 tag 逐文件比对：52 项**零差异**——本轮散文随内容提交一起落地，所以产物可从 tag 完整复现（0.5.24 只有 README 不同，本轮次序改回来了）。
+- 安装：本地插件安装器回 `status complete`、`version 0.5.25`、`enabled true`；`cache/local/comfyui-studio/` 只剩 `0.5.25` 一个目录，其中 `h3_mark_side.py` 9913 B、sha256 前缀 `dbfbe0d3`，与工作树全同。
+- 已安装副本实战：`plans=14 blocked=0`，9 镜带 `face_facing`（s004/s005/s008/s009 image-left，s007/s015/s016/s020 image-right，s018 front），5 镜（s001/s003/s010/s011/s012）判为无标记主张，逐镜结论 `_qc_ep05_markside_installed_0525.json`。
+- 惰性再证：7 份 plan 加键后全部重编译进 `09_logs/_pf_facing/`，`prompt_identical=14 changed=0`；生产 `09_logs/prompt6_ep05/` 一字未动，保留已渲染产物的出处链。
+- 未随本轮交付：take 4 仍卡在显存。同时刻 `gpu_preflight.py` REFUSE——free 23447 < need 23000 + headroom 512 = 23512，差 65 MiB，占用 pid `39996/32636/61020`。H3 实测峰值 23786 MiB，所以这 65 MiB 是真 OOM 边界而非保守阈值；本轮未终止任何进程、未投任何作业。s005 关键帧的疤外观偏差（粗红斜杠 vs 设定的浅色平疤）只记录了侧别合规、外观违设定，待写进 ep05 `G4_QC.md`。
