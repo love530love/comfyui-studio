@@ -130,13 +130,15 @@ class AnchorTests(unittest.TestCase):
             mc.cheek_stats(img.astype(np.float32), BOX)
 
 
-def rep(*codes, relief_gain=None, step_gain=None, frame=None):
+def rep(*codes, relief_gain=None, step_gain=None, frame=None, verdict=None, relief_ratio=None):
     """A per-frame report shaped like grade()'s, carrying only what decide() reads."""
-    out = {"findings": [{"code": c} for c in codes], "verdict": "FAIL" if codes else "PASS"}
+    out = {"findings": [{"code": c} for c in codes], "verdict": verdict or ("FAIL" if codes else "PASS")}
     if relief_gain is not None:
         out["relief_gain"] = relief_gain
     if step_gain is not None:
         out["step_gain"] = step_gain
+    if relief_ratio is not None:
+        out["relief_ratio"] = relief_ratio
     if frame is not None:
         out["frame"] = frame
     return out
@@ -165,6 +167,19 @@ class DecideTests(unittest.TestCase):
     def test_a_window_that_never_decoded_is_unknown_not_clean(self):
         reports = [{"verdict": "UNKNOWN", "findings": [{"code": "MC-03"}]} for _ in range(3)]
         self.assertEqual(mc.decide(reports, 2)["verdict"], "UNKNOWN")
+
+    def test_a_shot_whose_boxes_left_the_mark_is_unknown_not_clean(self):
+        reports = [rep("MC-05", verdict="UNKNOWN", frame=i, relief_ratio=0.41) for i in range(4)] \
+            + [rep(frame=i) for i in range(4, 6)]
+        got = mc.decide(reports, 2)
+        self.assertEqual(got["verdict"], "UNKNOWN")
+        self.assertEqual(got["codes"], ["MC-05"])
+
+    def test_a_collapse_outranks_a_rise_measured_in_the_same_boxes(self):
+        reports = [rep("MC-04", frame=i, relief_gain=2.0) for i in range(4)] \
+            + [rep("MC-05", verdict="UNKNOWN", frame=i, relief_ratio=0.4) for i in range(4, 6)]
+        got = mc.decide(reports, 2)
+        self.assertEqual(got["verdict"], "UNKNOWN")
 
     def test_the_worst_frame_is_the_biggest_drift_even_when_nothing_indicts(self):
         """A clean window still has to name the frame a reviewer should look at.
@@ -208,6 +223,75 @@ class GuardTests(unittest.TestCase):
     def test_the_control_gains_have_a_tolerance_of_their_own(self):
         for key in ("step_gain", "relief_gain"):
             self.assertIsInstance(mc.TOL[key], float)
+
+    def test_the_collapse_has_a_tolerance_of_its_own(self):
+        for key in ("relief_collapse", "relief_floor"):
+            self.assertIsInstance(mc.TOL[key], float)
+
+    def test_an_unmeasurable_window_does_not_exit_clean(self):
+        """A caller that only checks `$?` must not read "nothing was measured" as "nothing was wrong"."""
+        self.assertEqual(mc.EXIT["PASS"], 0)
+        self.assertEqual(mc.EXIT["FAIL"], 1)
+        self.assertNotEqual(mc.EXIT["UNKNOWN"], 0)
+
+
+@unittest.skipIf(cv2 is None, "cv2 needed for colour patches")
+class CollapseTests(unittest.TestCase):
+    """A box that stops holding the mark reads clean, and a clean read is not a pass.
+
+    Measured 2026-12-07 on ep05 s018 take 4: the head turned out of the boxes and the scar box's relief fell
+    43.0 -> 17.5..26.5 while every finding in this ruler fires only on a *rise*, so the shot printed PASS.
+    Four frames still indicted, split across two codes, so nothing reached the floor. The same shape is in
+    take 3 (min ratio 0.30), so it is the shot, not the take. Measured on the other ep05 boxes so the
+    threshold would not invent a finding: s005 min 0.74, s020 1.17, s016 0.54, s007 0.40 against a keyframe
+    that carries no mark at all (relief 5.0).
+    """
+
+    SCAR = (0, 0, 60, 60)
+    CTRL = (60, 0, 60, 60)
+
+    def test_a_box_that_loses_the_mark_it_was_signed_with_is_not_graded(self):
+        key = patch(SKIN, [(28, 6, 31, 54, GOUGE), (88, 6, 91, 54, GOUGE)], size=(120, 60))
+        vid = patch(SKIN, [(88, 6, 91, 54, GOUGE)], size=(120, 60))
+        report = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertEqual(report["verdict"], "UNKNOWN")
+        self.assertIn("MC-05", [f["code"] for f in report["findings"]])
+
+    def test_a_collapse_shared_with_the_control_still_cannot_certify_the_mark(self):
+        """The control flattening too is not a clean read; it is a scene the ruler can no longer score."""
+        key = patch(SKIN, [(28, 6, 31, 54, GOUGE), (88, 6, 91, 54, GOUGE)], size=(120, 60))
+        vid = patch(SKIN, size=(120, 60))
+        report = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertEqual(report["control_relief_gain"], 0.0)
+        self.assertIn("MC-05", [f["code"] for f in report["findings"]])
+
+    def test_a_collapse_needs_a_mark_in_the_keyframe_to_claim(self):
+        """s007's box holds no mark at all (key relief 5.0) and reads 0.40x on ordinary exposure drift."""
+        faint = (140, 131, 141)
+        key = patch(SKIN, [(28, 6, 31, 54, faint), (88, 6, 91, 54, faint)], size=(120, 60))
+        vid = patch(SKIN, size=(120, 60))
+        self.assertGreater(mc.relief_depth(key, self.SCAR), 0.0)
+        self.assertLess(mc.relief_depth(key, self.SCAR), mc.TOL["relief_floor"])
+        report = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertNotIn("MC-05", [f["code"] for f in report["findings"]])
+
+    def test_a_collapse_is_claimed_without_needing_a_control_box(self):
+        key = patch(SKIN, [(28, 6, 31, 54, GOUGE)], size=(120, 60))
+        vid = patch(SKIN, size=(120, 60))
+        self.assertIn("MC-05", [f["code"] for f in mc.grade(key, vid, self.SCAR)["findings"]])
+
+    def test_a_mark_that_stays_where_it_was_raises_no_collapse(self):
+        key = patch(SKIN, [(28, 6, 31, 54, GOUGE), (88, 6, 91, 54, GOUGE)], size=(120, 60))
+        vid = patch(SKIN, [(28, 6, 31, 54, GOUGE), (88, 6, 91, 54, GOUGE)], size=(120, 60))
+        report = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertGreater(report["relief_ratio"], mc.TOL["relief_collapse"])
+
+    def test_the_collapse_is_reported_as_a_ratio_a_reviewer_can_check(self):
+        key = patch(SKIN, [(28, 6, 31, 54, GOUGE), (88, 6, 91, 54, GOUGE)], size=(120, 60))
+        vid = patch(SKIN, [(88, 6, 91, 54, GOUGE)], size=(120, 60))
+        report = mc.grade(key, vid, self.SCAR, control=self.CTRL)
+        self.assertLessEqual(report["relief_ratio"], mc.TOL["relief_collapse"])
 
 
 @unittest.skipIf(cv2 is None, "cv2 needed for colour patches")

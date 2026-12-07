@@ -41,6 +41,15 @@ A control that is clean in the keyframe is not necessarily clean at frame 83. So
 `control_relief_gain` series before trusting either verdict, and treat a control-sensitive MC-04 as
 undecidable by this ruler: fall back to the rulers that need no reference, i.e. count the elongated dark
 ridge inside the corridor directly (`medianBlur` shade field, per-shot) and gate on that.
+
+The third way a box lies is by leaving the mark behind, and until 2026-12-07 this ruler read that as a pass.
+Every finding above fires on a *rise*, so when the head turned onto the temple on ep05 s018 take 4 the scar
+box went 43.0 -> 17.5 and the shot printed PASS. A control cannot rescue that either: the control flattens
+with the head too (0.34-0.46x on the same frames). MC-05 fires on the collapse itself — box relief at or below
+half the signed keyframe — and yields UNKNOWN, never PASS. `relief_floor` keeps a box over clean skin from
+being blamed for a mark it never held (s007: key relief 5.0, ordinary exposure drift to 0.40x), and the
+shot-level floor keeps a single soft-lit frame from voiding a shot. UNKNOWN exits 3 so a caller that only
+checks `$?` cannot read "nothing was measured" as "nothing was wrong".
 """
 
 from __future__ import annotations
@@ -54,13 +63,16 @@ import cv2
 import numpy as np
 
 TOL = {"sat_a": 12.0, "sat_c": 14.0, "mark_k": 2.5, "step": 8.0, "sat_delta": 6.0, "frac_delta": 0.06,
-       "step_gain": 1.0, "relief_gain": 1.0}
+       "step_gain": 1.0, "relief_gain": 1.0, "relief_collapse": 0.5, "relief_floor": 20.0}
 MIN_AREA = 400
+EXIT = {"PASS": 0, "FAIL": 1, "UNKNOWN": 3}
 FINDING_TEXT = {
     "MC-01": "成片颊部红度显著超过已签关键帧（口径是 muted beige-grey crease level with the skin），且对照盒没有同样变红",
     "MC-02": "关键帧的低频涂抹带在成片里变成硬台阶（梯度跳变），且涨幅明显高于对照盒",
     "MC-03": "盒内可用像素不足，无法判定外观",
     "MC-04": "成片颊部暗度/浮雕显著超过已签关键帧（口径是 crease level with the skin），且对照盒没有同样变深",
+    "MC-05": "盒内浮雕塌到关键帧的一半以下：该盒已量不到关键帧上的那条带，常见于主体转出盒外"
+             "（颊→颞/耳），此报告不判，不得当作 PASS",
 }
 KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
 
@@ -205,13 +217,29 @@ def grade(key_bgr: np.ndarray, vid_bgr: np.ndarray, box, tol: dict = TOL, contro
     if relief_gain is not None and relief_gain >= tol["relief_gain"]:
         findings.append({"code": "MC-04", "text": FINDING_TEXT["MC-04"],
                          "key_relief": round(relief_key, 1), "video_relief": round(relief_vid, 1)})
-    return {"verdict": "FAIL" if findings else "PASS", "box": [int(v) for v in box],
+    # Every finding above fires on a *rise*. A box that stops containing the mark reads flat, and a flat read
+    # looks clean: ep05 s018 take 4 printed PASS after the head turned onto the temple (relief 43.0 -> 17.5).
+    # A control box cannot rescue this — measured on the same frames the control flattens with the head too
+    # (0.34-0.46x), so the only defensible claim is that this box no longer measures what the signed still
+    # put in it. The floor keeps a box that never held a mark out of it: s007's clean-cheek box carries
+    # relief 5.0 and drifts to 0.40x on ordinary exposure change.
+    relief_ratio = relief_vid / relief_key if relief_key > 0 else None
+    collapsed = (relief_key >= tol["relief_floor"] and relief_ratio is not None
+                 and relief_ratio <= tol["relief_collapse"])
+    if collapsed:
+        findings.append({"code": "MC-05", "text": FINDING_TEXT["MC-05"],
+                         "key_relief": round(relief_key, 1), "video_relief": round(relief_vid, 1),
+                         "relief_ratio": round(relief_ratio, 3),
+                         "control_relief_gain": None if ctl_relief is None else round(ctl_relief, 3)})
+    return {"verdict": "UNKNOWN" if collapsed else ("FAIL" if findings else "PASS"),
+            "box": [int(v) for v in box],
             "control_box": [int(v) for v in control] if control else None,
             "key": key, "video": cur, "key_tone": tone(key, tol), "video_tone": tone(cur, tol),
             "key_step": round(step_key, 1), "video_step": round(step_vid, 1),
             "key_relief": round(relief_key, 1), "video_relief": round(relief_vid, 1),
             "red_gain": round(red_gain, 3), "step_gain": round(step_gain, 3),
             "relief_gain": None if relief_gain is None else round(relief_gain, 3),
+            "relief_ratio": None if relief_ratio is None else round(relief_ratio, 3),
             "control": ctl, "control_step_gain": None if ctl_step is None else round(ctl_step, 3),
             "control_relief_gain": None if ctl_relief is None else round(ctl_relief, 3),
             "findings": findings}
@@ -267,9 +295,15 @@ def decide(reports: list[dict], floor: int) -> dict:
             counts[code] = counts.get(code, 0) + 1
     codes = sorted(c for c, n in counts.items() if n >= floor)
     indicted = [r for r in reports if any(f["code"] in codes for f in r["findings"])]
-    pick = indicted or [r for r in reports if r["verdict"] == "UNKNOWN"] or reports
-    worst = max(pick, key=lambda r: max(r.get("relief_gain") or 0.0, r.get("step_gain") or 0.0))
-    verdict = ("FAIL" if codes else
+    if "MC-05" in codes:
+        # The claim is the box leaving the mark, so the frame that carries it is the flattest read, not the
+        # biggest rise; naming another frame would print a near-normal relief next to an unmeasurable verdict.
+        worst = min(indicted, key=lambda r: r["relief_ratio"] if r.get("relief_ratio") is not None else 9e9)
+    else:
+        pick = indicted or [r for r in reports if r["verdict"] == "UNKNOWN"] or reports
+        worst = max(pick, key=lambda r: max(r.get("relief_gain") or 0.0, r.get("step_gain") or 0.0))
+    verdict = ("UNKNOWN" if "MC-05" in codes else
+               "FAIL" if codes else
                "UNKNOWN" if all(r["verdict"] == "UNKNOWN" for r in reports) else "PASS")
     return {"verdict": verdict, "codes": codes, "worst": worst,
             "fail_frames": sum(1 for r in reports if any(f["code"] != "MC-03" for f in r["findings"]))}
@@ -344,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
          f" 净涨幅(已减对照) red={worst.get('red_gain')} step={worst.get('step_gain')}"
          f" relief={worst.get('relief_gain')}"
          f" 对照自身 relief={worst.get('control_relief_gain')}"
+         f" 盒内浮雕比={worst.get('relief_ratio')}"
          f" findings={','.join(folded['codes']) or '无'}"
          f" 越界帧={folded['fail_frames']}/{len(reports)}（判据需 ≥{floor}）")
     if args.json:
@@ -352,7 +387,7 @@ def main(argv: list[str] | None = None) -> int:
                                                "tol": tol, "floor": floor, "verdict": folded["verdict"],
                                                "codes": folded["codes"], "reports": reports},
                                               ensure_ascii=False, indent=1), encoding="utf-8")
-    return 1 if folded["verdict"] == "FAIL" else 0
+    return EXIT[folded["verdict"]]
 
 
 if __name__ == "__main__":
