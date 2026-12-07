@@ -15,6 +15,15 @@
 | 技能 `comfyui-upgrade` | 源码 zip 覆盖型 ComfyUI 的升级铁律、六步流程、验收门禁、判停清单与回滚最小动作，附可复跑的覆盖器与只读门禁脚本 |
 | 技能 `short-drama-pipeline` | 漫剧文件契约、导演组帽子与 RACI、集/场/节拍/镜/生成单元/任务卡六级分解、分镜 schema、连续性状态机与机检、时长闭合、失败模式库、发布登记与合规 |
 
+## 预检在卡最空的时候说不出话（0.5.22）
+
+`gpu_preflight.py` 的空闲卡盲区：`nvidia-smi --query-compute-apps` 在无占用者时合法返回空表，而 `_smi` 把「返回码 0 且无输出」统一当故障抛 `UNKNOWN`（exit 2）。门禁于是在最该放行的一次回答"我说不出话"——补渲 ep05 s007 前实测复现，同时刻 `--query-gpu=memory.free` 是 24326 MiB。
+
+- 修法：`_smi` 增加 `allow_empty`，只用于 compute-apps 查询（空表 = 无占用者）；显存总量/占用两条查询仍保持 `UNKNOWN`，"查询失败"和"结果为空集"重新分开。
+- 测试先行：`tests/test_gpu_preflight.py` 加 3 条（空 compute-apps 表放行、空显存查询仍 UNKNOWN、非零返回码仍 UNKNOWN），本机 `Ran 222 tests … OK`（0.5.21 是 219）。
+- 同批入册 F49/F50/F51/F52/F53（库 53 条），全是这一轮补渲撞上的一次性显存事故的沉淀：F49 显存挤压把 H3 推进无进展活锁（判活只能看进度日志 mtime 与队列 running，不看端口和 GPU 利用率）；F51 看门狗把"端口在监听"当健康，对活锁彻底失明（改为 `/system_stats` 真答 200，且整条链路不碰会挂的 WMI）；F52 `Fatal Python error: Aborted` 之后的半死进程用户态杀不掉、同时占着端口与 assets 数据库，补拉的新实例会停在 `ASSETS_STARTUP_FAILED: in_use` 并用新鲜日志把停更判据洗白——自愈机制必须能区分"我修复了"与"我碰上了不可恢复的状态"，后者要停止尝试并显式报警。
+- 待办：F49/F52 的恢复阶梯与看门狗闸门属于本机 ComfyUI 仓库（`watchdog_comfy8888.ps1`），不在插件里交付；插件只沉淀判据与坑。
+
 ## plan 不许替 shotlist 改机位口径（0.5.21）
 
 ep05 s009 的 shotlist 写 `camera: handheld follow`，plan 却把它改写成「three-second locked-off hold」，渲染忠实跟随 plan，成片量出来确实是三脚架级——机位口径在 G2→plan 这一步就丢了，而 G4 拿 plan 当契约，偏差被洗成"符合"。

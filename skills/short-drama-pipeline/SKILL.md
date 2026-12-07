@@ -9,7 +9,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 
 竖屏漫剧，单集 60–90 秒，15–25 个镜头。两种成本模式由总导演在 G2 冻结：低成本模式用关键帧 + 剪辑运镜承担叙事，视频镜头 3–5 个；H3 全镜模式（本机《第37单》）视频镜头 12–16 个，必须在 shotlist 写 `video_target`。
 
-接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F48）。
+接手整条产线或排新批次前，先读 `references/pipeline-retro.md`：它是 ep01–ep04 的账本、五条已被像素证实的结论、产线自身的三个缺陷（§3.1 判读工具沉淀在剧集目录、§3.2 交付窗口没有对齐闸、§3.3 排产先扩量后打通发布；前两条 12-05 已补上 `h3_cutdiff.py` / `h3_camera_lock.py` / `h3_seq_crop.py` / `h3_window_align.py`），以及「已验证无效、不要再试」的清单。单条失败现象查 `references/failure-modes.md`（F01–F53）。
 
 ## 目录契约
 

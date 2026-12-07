@@ -18,7 +18,8 @@ list of who else has a context on the device. A go verdict with holders is still
 for naming the process if the render then fails.
 
 An unusable nvidia-smi reply is `unknown` with exit 2, never `go` - treating a silent zero as free would
-green-light a render into an occupied card.
+green-light a render into an occupied card. An empty compute-apps table is the exception: no row means
+no holder, which is the state every successful take started from.
 """
 
 from __future__ import annotations
@@ -65,12 +66,12 @@ def decide(total_mib: int, used_mib: int, need_mib: int, headroom_mib: int = 0,
             "reason": f"used {used_mib} leaves free {free} {relation} need {need_mib} + headroom {want - need_mib}"}
 
 
-def _smi(*flags: str) -> str:
+def _smi(*flags: str, allow_empty: bool = False) -> str:
     try:
         proc = subprocess.run(["nvidia-smi", *flags], capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError) as exc:
         raise PreflightError(f"nvidia-smi 不可用：{exc}") from exc
-    if proc.returncode != 0 or not proc.stdout.strip():
+    if proc.returncode != 0 or (not proc.stdout.strip() and not allow_empty):
         raise PreflightError(f"nvidia-smi 返回 {proc.returncode}：{(proc.stderr or proc.stdout).strip()[:160]}")
     return proc.stdout
 
@@ -89,7 +90,8 @@ def main() -> int:
     try:
         row = _smi("--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits").splitlines()[0]
         used_s, _, total_s = row.partition(",")
-        holders = parse_pids(_smi("--query-compute-apps=pid,used_memory", "--format=csv,noheader"))
+        apps = _smi("--query-compute-apps=pid,used_memory", "--format=csv,noheader", allow_empty=True)
+        holders = parse_pids(apps)
         out = decide(parse_mib(total_s), parse_mib(used_s), args.need_mib, args.headroom_mib, holders)
     except PreflightError as exc:
         print(f"[preflight] UNKNOWN: {exc}")

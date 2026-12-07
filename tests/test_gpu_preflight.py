@@ -1,6 +1,8 @@
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "short-drama-pipeline" / "scripts"
@@ -64,6 +66,29 @@ class DecideTests(unittest.TestCase):
                        pids=[19388])
         self.assertEqual(d["holders"], [19388])
         self.assertEqual(d["verdict"], "go")
+
+
+class SmiTests(unittest.TestCase):
+    def test_idle_card_app_table_is_not_unknown(self):
+        # An empty --query-compute-apps reply means no holder, which is the best case for a
+        # render; on 2026-12-07 the gate returned UNKNOWN exactly when the card was free.
+        proc = subprocess.CompletedProcess(args=["nvidia-smi"], returncode=0, stdout="", stderr="")
+        with mock.patch.object(pre.subprocess, "run", return_value=proc):
+            self.assertEqual(pre._smi("--query-compute-apps=pid,used_memory",
+                                      "--format=csv,noheader", allow_empty=True), "")
+
+    def test_empty_memory_query_is_still_unknown(self):
+        proc = subprocess.CompletedProcess(args=["nvidia-smi"], returncode=0, stdout="", stderr="")
+        with mock.patch.object(pre.subprocess, "run", return_value=proc):
+            with self.assertRaises(pre.PreflightError):
+                pre._smi("--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits")
+
+    def test_failing_nvidia_smi_is_unknown(self):
+        proc = subprocess.CompletedProcess(args=["nvidia-smi"], returncode=1, stdout="", stderr="boom")
+        with mock.patch.object(pre.subprocess, "run", return_value=proc):
+            with self.assertRaises(pre.PreflightError):
+                pre._smi("--query-compute-apps=pid,used_memory", "--format=csv,noheader",
+                         allow_empty=True)
 
 
 if __name__ == "__main__":
