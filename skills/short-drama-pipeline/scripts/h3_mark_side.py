@@ -89,13 +89,18 @@ def _plan_text(plan: dict) -> str:
 
 
 def audit(text: str, features: list[dict], shot_id: str, facing: str | None) -> list[dict]:
-    """Flag image-space wording about a body-side mark; without a facing it cannot be resolved."""
-    if not features or not IMAGE_SIDE_RE.search(text or ""):
+    """Flag image-space wording about a body-side mark; without a facing nothing was resolved."""
+    if not features:
         return []
+    image_wording = bool(IMAGE_SIDE_RE.search(text or ""))
     if not facing:
+        detail = ("文本用画面侧向描述身体标记，但该镜没有声明朝向，无法判定镜头看到哪一侧" if image_wording
+                  else "该镜带身体标记但没有声明朝向，镜头看到哪一侧未经判定，标记侧别不构成通过证据")
         return [{"shot": shot_id, "id": "MS-02", "severity": "block",
-                 "detail": "文本用画面侧向描述身体标记，但该镜没有声明朝向，无法判定镜头看到哪一侧",
+                 "detail": detail,
                  "fix": "在 plan 里加 face_facing: image-left|image-right|front|back"}]
+    if not image_wording:
+        return []
     findings = []
     for feature in features:
         out = prescribe(feature, facing)

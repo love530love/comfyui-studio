@@ -84,6 +84,18 @@ class AuditTests(unittest.TestCase):
         findings = mark.audit(text, [self_feature()], shot_id="ep05_s020", facing=None)
         self.assertEqual([f["id"] for f in findings], ["MS-02"])
 
+    def test_anatomy_wording_without_a_facing_is_still_unresolved(self):
+        # ep05 measured 2026-12-07: all 14 plans write the mark anatomically and none declares
+        # face_facing, so the old early return reported OK without ever resolving orientation.
+        text = "one old pale healed scar on his left cheek running from below the eye toward the jaw"
+        findings = mark.audit(text, [self_feature()], shot_id="ep05_s018", facing=None)
+        self.assertEqual([f["id"] for f in findings], ["MS-02"])
+        self.assertIn("face_facing", findings[0]["fix"])
+
+    def test_no_marks_never_needs_a_facing(self):
+        findings = mark.audit("a clear plastic cup with no straw", [], "ep05_s002", None)
+        self.assertEqual(findings, [])
+
     def test_mark_not_visible_never_asks_for_a_drawn_mark(self):
         clause = mark.prescribe(self_feature(), "image-right")["clause"]
         self.assertNotIn("running from", clause)
