@@ -401,3 +401,13 @@ MIT
 - `dist/comfyui-studio-0.5.22.zip` 52 条目（文件集与 0.5.21 逐一对齐，无目录项、不含 `tests/`），大小 277491，sha256 `d5a07a20be4b9accd33560b7af18b060c97d11d9cd842df2d666c91b56c2e906`；zip 内 `gpu_preflight.py` / `failure-modes.md` / `plugin.json` 去 CR 后与工作树逐字节一致，清单版本 `0.5.22`，库内 `^## F` 计数 53。
 - 本地插件安装器重装回 `status complete`、`version 0.5.22`、`enabled true`；安装记录 `installPath` 指向 `cache/local/comfyui-studio/0.5.22`，缓存目录只剩 `0.5.22` 一个，其中 `failure-modes.md` 的 F 计数同样是 53、`gpu_preflight.py:69` 带 `allow_empty`。
 - 实战回执：同一次补渲里 `gpu_preflight.py --need 23000` 输出 `GO: used 779 leaves free 23797 >= need 23000 + headroom 512  holders=[39996, 73700]`——空闲态不再 `UNKNOWN`，且点名了占用者。
+
+## 0.5.23 交付证据
+
+- 内容提交 `0d213f5`（`Block negated skin marks and framing drift in plan checks`）打上注解 tag `v0.5.23`（tag 对象 `924d86dc`），`main` 与 tag 均已推 origin，`git status -sb` 回 `## main...origin/main` 无 ahead/behind。
+- 本机 `Ran 239 tests in 20.420s / OK`（0.5.22 是 222，多出 17 条：prompt6 +120 行里的 DD-19/DD-20 用例、camera_lock 的 cp1252 两条、frame_match 的默认探针两条及其余断言）。
+- `dist/comfyui-studio-0.5.23.zip` 52 条目，与 0.5.22 文件集逐名对齐（`missing`/`added` 均为空），无目录项、不含 `tests/`、无 `__pycache__`，大小 287438，sha256 `38b9a0deb5514c3f158a9d97a4d8dea6cdf2ace3b58ca2b26a947f14c94606c9`；zip 内 `h3_prompt6.py` / `h3_camera_lock.py` / `h3_frame_match.py` / `failure-modes.md` / `h3_prompt6_checklist.json` / `SKILL.md` / `README.md` / `plugin.json` 去 CR 后与工作树逐字节一致，清单版本 `0.5.23`，库内 `^## F` 计数 59。
+- 本地插件安装器重装回 `status complete`、`version 0.5.23`、`enabled true`；安装记录 `installPath` 指向 `cache/local/comfyui-studio/0.5.23`，缓存目录只剩 `0.5.23` 一个，其中同名四文件去 CR 后与工作树逐字节一致、F 计数同为 59、`tests/` 未落进缓存。
+- 发布前自查改掉两条本仓库自己的错账：F57 原文写"把 print/logo/helmet 否定到 3–4 次的 11 镜全部 PASS(注)"——`dd20_acceptance.log` 的 14 行只有 9 行 PASS，且当时没有逐词表。现按 `09_logs/_qc_ep05_propneg.py` 重测（take 3 提交文本，粗道具措辞两代未变）改为可核口径：粗道具否定 ≥2 次的 12 镜中 8 镜 PASS(注)，`helmet` 最多 4 次、`print` 最多 5 次。同理移出词表理由里的 `wound` 计数由"s009 两处"补全为三条 PASS plan 携带该条款（s004×1、s005×1、s009×2）。
+- 实战回执：ep05 的 `g4_verdict_gate.py --project . --episode 05` 在补上 take 3 三节后由阻断 5 降到阻断 4，`[ok] ep05_s016 PASS 证据可核 6 张（G4_QC.md:594）`；剩余阻断 s001/s010（待拍板）与 s018/s020（待 take 4）。
+- 未随本轮交付：「关键帧低频涂抹带 → 成片更硬明暗台阶」只观测到、修法未验证，暂不占 F 编号；`_qc_ep05_propneg.py` 与 take 3 的五支新尺子留在 `order37/09_logs/`（retro §3.1 记的产线缺陷，本轮不扩范围）。
