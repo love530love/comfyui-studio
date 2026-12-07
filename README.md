@@ -26,6 +26,16 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 14/14 全过，其实什么都没判（0.5.24）
+
+`h3_mark_side.py` 的 MS-02 挂在症状检测后面：`audit()` 首行 `if not features or not IMAGE_SIDE_RE.search(text): return []`，而 DD-14 之后产线强制把疤写成解剖侧，画面侧向词永不出现，朝向检查随之失效。ep05 14 份 plan 全部回 `blocked=0`，读起来像侧别已核，实际没有一份声明 `face_facing`——`SKILL.md` 第 150 行承诺的行为与代码相反。差点以「MS-02 已通过」写进全队通报。
+
+- 修法：顺序改为「有标记 → 必须先有朝向 → 才谈措辞」。`features` 为空仍直接过；有标记而无 `face_facing` 一律 MS-02（block），detail 按是否命中画面侧向词分两句。入册 **F60**，库 59 → 60 条。
+- 现场账：改后 ep05 由 14/14「OK」变 **blocked 12**。补 s018 `face_facing: front`、s020 `face_facing: image-right` 后两镜归零，派生出可验收断言——s018「疤落在画面右侧那颊（他的左颊）」、s020「朝向镜头那颊必须干净，疤留在背面不可见」。
+- 该键对渲染是惰性的：`h3_prompt6.py` 不读 `face_facing`，两份 plan 编译产物改前改后逐字节相同（s018 8539 B、s020 7495 B），已用 `diff` 证明，不需要因此重渲。
+- `--mark` 从可选项变成必需：锚点里的疤位是散文（`prompt6_anchors.yaml` 的人物描述）而非 `marks:` 结构块，不传就整工具直接退出。SKILL.md 的示例命令已补上，之前那条照抄会失败。
+- 本轮**没能**立起来的三条（都是负结果，写下来免得有人再试）：QC venv 的 `mediapipe 0.10.31` 是阉割版，只有 `Image/ImageFormat/tasks`，`mp.solutions.face_mesh` 不存在，`tasks.python.vision` 也 import 不到，脸网格路线不通；cv2 Haar 眼框在 24 张关键帧上 11 张 `no_face`、9 张框内 0 眼（合计 20 张不可判），只有 s008/s019 单眼、s010/s018 双眼可用（s018 eyes=2、skew −0.006 ⇒ front）；把全局皮肤峰值当疤来定位侧别是错的，`rel_x` 五镜全在 ±1 个连通域宽度以外，固定颊窗在 s018 上量到 1406 px 而该镜疤的真实量级是几十 px，法线偏移探针 d∈{−8..+8} 峰值恒定 106 不随 d 落点——那是脸轮廓压亮背景，不是线。**因此 s018 的 take 4 杠杆仍是措辞单变量，不改判为像素侧。**
+
 ## 预检在卡最空的时候说不出话（0.5.22）
 
 `gpu_preflight.py` 的空闲卡盲区：`nvidia-smi --query-compute-apps` 在无占用者时合法返回空表，而 `_smi` 把「返回码 0 且无输出」统一当故障抛 `UNKNOWN`（exit 2）。门禁于是在最该放行的一次回答"我说不出话"——补渲 ep05 s007 前实测复现，同时刻 `--query-gpu=memory.free` 是 24326 MiB。
@@ -411,3 +421,15 @@ MIT
 - 发布前自查改掉两条本仓库自己的错账：F57 原文写"把 print/logo/helmet 否定到 3–4 次的 11 镜全部 PASS(注)"——`dd20_acceptance.log` 的 14 行只有 9 行 PASS，且当时没有逐词表。现按 `09_logs/_qc_ep05_propneg.py` 重测（take 3 提交文本，粗道具措辞两代未变）改为可核口径：粗道具否定 ≥2 次的 12 镜中 8 镜 PASS(注)，`helmet` 最多 4 次、`print` 最多 5 次。同理移出词表理由里的 `wound` 计数由"s009 两处"补全为三条 PASS plan 携带该条款（s004×1、s005×1、s009×2）。
 - 实战回执：ep05 的 `g4_verdict_gate.py --project . --episode 05` 在补上 take 3 三节后由阻断 5 降到阻断 4，`[ok] ep05_s016 PASS 证据可核 6 张（G4_QC.md:594）`；剩余阻断 s001/s010（待拍板）与 s018/s020（待 take 4）。
 - 未随本轮交付：「关键帧低频涂抹带 → 成片更硬明暗台阶」只观测到、修法未验证，暂不占 F 编号；`_qc_ep05_propneg.py` 与 take 3 的五支新尺子留在 `order37/09_logs/`（retro §3.1 记的产线缺陷，本轮不扩范围）。
+
+## 0.5.24 交付证据
+
+- 内容提交 `7463738`（`Fix mark-side audit passing shots with no declared facing`，5 文件 +34/−6）打上注解 tag `v0.5.24`（tag 对象 `4e8c7eb1`），`main` 与 tag 均已推 origin。
+- 本机 `Ran 241 tests in 19.666s / OK`（0.5.23 是 239，多出两条即 `test_anatomy_wording_without_a_facing_is_still_unresolved`、`test_no_marks_never_needs_a_facing`）。
+- 打包守卫按预期拦下第一次构建：文件集比对报 `missing [] extra [6 个 .pytest_cache/… 路径]` 并 `SystemExit("file set differs from 0.5.23 - not building")`。根因是我这次 walk 的排除表漏了 `.pytest_cache`（跑测试留下的缓存，不是插件内容）；补进排除表后重打才通过，没有为了出包放宽守卫。
+- `dist/comfyui-studio-0.5.24.zip` 52 条目，与 0.5.23 文件集逐名对齐（`missing`/`extra` 均为空），无目录项、不含 `tests/`、无 `__pycache__`、无 `.pytest_cache`，大小 290688，sha256 `829f94a2f3943aeedfa4b066bef4b0c9d49bfdd2dd552fc7fc12e348dbd0c8ef`；52 文件去 CR 后与工作树逐字节一致（差异 0 个），清单版本 `0.5.24`，库内 `^## F` 计数 60。
+- 与 tag 的逐文件比对：52 项里只有 `README.md` 不同——本 README 的 0.5.24 散文节没进内容提交，随本证据提交落地，所以 tag 里的 README 没有这一节（0.5.23 是把散文放内容提交的，本轮次序不同，如实记下）。`h3_mark_side.py`、`SKILL.md`、`failure-modes.md`、`plugin.json` 与 `v0.5.24` 全同，产物行为可从 tag 复现。
+- 本地插件安装器重装回 `status complete`、`version 0.5.24`、`enabled true`；安装记录 `installPath` 指向 `cache/local/comfyui-studio/0.5.24`，缓存目录只剩 `0.5.24` 一个，其中 `h3_mark_side.py` 7911 B 与工作树逐字节一致（sha256 前缀 `d76d2a65`），`tests/` 未落进缓存。
+- 实战回执用**已安装副本**跑，不用工作树：`cache/local/comfyui-studio/0.5.24/…/h3_mark_side.py` 对 ep05 的 14 份 plan 加 `--mark 'left=scar/path=below the eye toward the jaw'`，输出 `plans=14 blocked=12`、`ep05_s018: facing=front OK`、`ep05_s020: facing=image-right OK`，其余 12 镜逐条给 `fix: 在 plan 里加 face_facing: …`，逐镜结论落 `order37/09_logs/_qc_ep05_markside_installed.json`。
+- `--mark` 已成硬前置（本轮实测确认，非推断）：同一份已安装脚本不带 `--mark`/`--anchors` 跑单镜，直接回 `没有身体标记可核对：anchors 里没有 marks: 块，也没传 --mark` 且 exit 1——正是"旧示例命令照抄会失败"的证据。
+- 未随本轮交付：剩余 12 镜的 `face_facing` 要按各自 G3 signed 首帧逐镜核定，脚本不猜；「否定式排他句压不住外观」仍无独立 F 编号（F57 只覆盖"否定即画出"半侧），等 take 4 出证据再定。
