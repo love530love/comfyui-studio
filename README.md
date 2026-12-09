@@ -26,6 +26,16 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 证据要留得下尺子：F77/F78 改写成可原样复跑的留档件（0.5.31）
+
+0.5.30 把 F74–F78 入册时，F77/F78 写的是「本轮独立复现（不靠台账）」，但**那次探针的脚本与日志没留档**——只有我的一句话和一份已删的 `C:` 根探针图。按本轮自己在 F73/F75 立的口径（「测不到」与「没变化」必须有不同输出、裁判件必须自带可比性证明），这种证据下次就核不了。0.5.31 只做一件事：把两条宿主坑重跑一遍并留档，正文改指留档件。
+
+- 复现口径（项目侧 `02_sets/previz/`）：`_probe_f77_relpath.py` + `_probe_f77_relpath.log`（`PROBE_CWD` = order37 项目根、`PROBE_FILEPATH` 与 `PROBE_BPY_ABS` 同为 `_probe_rel_out.png`、`Saved:` 落另一个盘的盘符根、shell 侧退出码 0）；`_probe_f78_exit.py` 一份脚本按 `-- raise` / `-- clean` 分岔，`_probe_f78_raise.log` 有 2 行 `RuntimeError` 而 `RAISE_EXIT=0`，`_probe_f78_clean.log` 也 0 —— **两个 0 无可判别信息**。
+- 白得一条独立实例：F77 第一版探针把 API 写错（5.2 没有 `bpy.mesh`），`AttributeError` 完整打在 `_probe_f77_attrerror_exit0.log` 里而退出码仍是 0 —— 崩在半路的脚本与成功的脚本在宿主退出码上同形，这是 F78 的第二路证据，也顺手否掉「只有 `raise` 才这样」。
+- 更正：0.5.30 的 README 小节把 cwd 写成 `D:\ShortDramas`（少一层，真值是其下的 order37 项目根）。留档日志才是准的。
+- 新增一条推广（写进 F77 末行）：**探针跑完要留脚本和日志**，只在正文写「本轮实测」等于把判据换成自己的记忆；落盘的临时产物照常清场并核实。
+- 本轮零代码改动、零判据改动：F74/F75/F76 引用的都是盘上留存的报告 JSON（`ep02_s012_geo.json` 等），本来就可复跑，不动。
+
 ## 阈值跟着镜头走、基线不记相机、宿主 exit 0：预演门的四条量具律与两条宿主坑（0.5.30）
 
 3D 预演闸（GEO-4 侧面=坐标 / GEO-5 机位扫描 worst-wins / GEO-6 换装禁材）在 order37 侧落地后，把这一轮踩到的量具问题立成五条入册，`failure-modes.md` 72 → **77 条**。本轮零代码改动，纯入册——闸脚本仍在项目侧 `D:\ShortDramas\order37\tools\previz\`（104 用例，2–3.5 s/机位，纯 CPU），尚未进插件。
@@ -33,7 +43,7 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - **F74** 同一枚 `chenmo_scar`、同一分辨率 768×1344，三镜的 `min_visible_px` 地板是 60 / 60 / **300**；s020 一次推近扫描（40→50→62mm）实测像素 1295 → 2023 → 3111 而地板不动 ⇒ 余量 4.3×→10.4×，三站全报 PASS。像素数随 1/d² 走，绝对地板每换镜头就悄悄换一次判据；反方向同轮出现：s012 三根吸管是 px 规则 FAIL（206 vs 145/142/143）、frac 规则 PASS（0.02 vs 0.29）——两把尺在不同尺度上各自钝。
 - **F75** 旧的像素回归基线 `_probe_truth*.json` 顶层**没有 `camera` 键**（本轮复核，我此前写的「`camera: null`」不准，键缺失与键为空判据不同），却带全套 px/frac 数字看着可用。修法把 `arbiter_row` 改三分岔（读不到/没记相机 ⇒ `arbiter_baseline`；`loc` 不同 ⇒ `arbiter_view`；同视图才进 `arbiter_closure`），并把四态优先级定死 **4 > 1 > 3 > 0**：`_neg_s012_nocamera_geo.json` 是 `{PASS 58, FAIL 3, UNKNOWN 0, UNMEASURABLE 1}`、`exit_code 4`——**三条真 FAIL 原样在册，整案仍取弃权**，补齐自证相机的基线后同一镜回 `FAIL (1)`。
 - **F76** 疤痕行的射线计数在特写上偏 34 %/47 %/23 %，而 **budget 从 800 提到 4000 只把 47 % 改成 46 %**（`_tmp_s018_b4000.json` 逐字 `the ray count is 46 % off the pixel arbiter, so no threshold is settled by this ruler`）⇒ 是格点先验不是采样量。`UNC_CAP` 从 0.30 收成与 `CALIB_TOL` 同一个 0.20，超限改由像素裁判判（`rule="arbiter_px"`）并用 `calib_row(..., rescued=)` 把该对象剔出射线统计，`scored` 只剩 1 个时不再用中位数重复定罪。
-- **F77 / F78** 两条宿主坑本轮**独立复现**（不靠台账）：cwd=`D:\ShortDramas`、脚本内 `os.getcwd()` 同值，`render.filepath="_probe_rel_out.png"` 却打印 `Saved: 'C:\_probe_rel_out.png'`，且 `bpy.path.abspath()` 原样返回不补路径 ⇒ 交外部进程前必须自己 `os.path.abspath`（`geo_gate.py:834`）；`--factory-startup` 跑末尾 `raise` 的脚本，traceback 完整而退出码仍是 **0**，与干净脚本不可区分 ⇒ 脚本外层要把异常翻成非零码（`geo_gate.py:845-846`），编排侧判据必须退出码 + 产物双读。附带一条测法：`blender … | tail` 的 `$?` 是 `tail` 的，第一次测就被这个骗过——正是 F73 同族。
+- **F77 / F78** 两条宿主坑本轮**独立复现并留档**（探针脚本与日志留在项目侧 `02_sets/previz/_probe_f77_relpath.*` / `_probe_f78_exit.py` / `_probe_f78_{raise,clean}.log`，可原样复跑）：cwd 与脚本内 `os.getcwd()` 同为 order37 项目根，`render.filepath="_probe_rel_out.png"` 却打印 `Saved: 'C:\_probe_rel_out.png'`，且 `bpy.path.abspath()` 原样返回不补路径 ⇒ 交外部进程前必须自己 `os.path.abspath`（`geo_gate.py:834`）；`--factory-startup` 跑末尾 `raise` 的脚本，traceback 完整而退出码仍是 **0**，与干净脚本不可区分（另一实例：一份 `AttributeError` 崩在半路的脚本同样回 0）⇒ 脚本外层要把异常翻成非零码（`geo_gate.py:845-846`），编排侧判据必须退出码 + 产物双读。附带一条测法：`blender … | tail` 的 `$?` 是 `tail` 的，第一次测就被这个骗过——正是 F73 同族。
 - `SKILL.md` 预演一节同步加「投喂前先看阈值来源 / 基线相机 / 宿主退出码」三问，纪律要用在搭门的那一刻。
 - 未随本轮交付：① 报告仍不记 `--regression` 的路径与 sha256（`geo-gate/v1` 只落对象名 `"Camera"`），可追溯性缺口待升 `v2`；② 闸门「故意不摆姿态时 GEO-5 必须 fail」的规约与实现不一致（实现是仪器级 `UNMEASURABLE(4)`，弃权高于 FAIL），已作为偏差登记、未静默降级，待裁定；③ 引擎枚举/姿态两条仍只在项目文档，未写成机检。
 

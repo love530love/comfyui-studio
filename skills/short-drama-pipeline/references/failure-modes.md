@@ -522,15 +522,15 @@
 ## F77 Blender 的 `-b -P` 把相对 `render.filepath` 解析到调用目录之外，产物落到项目外
 
 - 现象：给 previz 出目视核定图时传相对路径，Blender 的 `Saved:` 行显示文件落在**另一个盘的盘符根**（`C:` 根 + 我给的相对路径 `02_sets\previz\ep05_s018_previz_view.png`，同 `s020`）——图不在项目里，而脚本一路正常（逐字引文见 order37 项目侧 `09_logs/change_log.md` 第 3 节 H 行，`v2026.12.09-4`；原始日志 `_tmp_view_s018.log` / `_tmp_s016_fix.log` 已不在盘上）。
-- 决定性证据（12-09 本轮独立复现，不依赖台账）：`blender -b --factory-startup -P probe.py`，shell cwd 设在项目所在的盘（D 盘某目录），脚本内 `os.getcwd()` 回的是同一个 cwd，设 `scene.render.filepath = "_probe_rel_out.png"` 后 32×32 Workbench 出图，Blender 打印的 `Saved:` 行却落在**另一个盘的盘符根**（`C:` 根 + 同名文件）——即产物目录既不等于 shell cwd 也不等于 `os.getcwd()`。顺带否证一个想当然的修法：`bpy.path.abspath(scene.render.filepath)` 原样返回 `_probe_rel_out.png`，**不会**补成绝对路径。
+- 决定性证据（12-09 复现，**留档件在项目侧可原样复跑**）：`blender -b --factory-startup -P 02_sets/previz/_probe_f77_relpath.py`，shell cwd 与脚本内 `os.getcwd()` 同为 order37 项目根，设 `scene.render.filepath = "_probe_rel_out.png"` 后 32×32 Workbench 出图，日志 `02_sets/previz/_probe_f77_relpath.log` 逐字给出 `PROBE_FILEPATH= _probe_rel_out.png`、`PROBE_BPY_ABS= _probe_rel_out.png`（即 `bpy.path.abspath()` **不会**补成绝对路径）与 `Saved: 'C:…_probe_rel_out.png'`——产物目录既不等于 shell cwd 也不等于 `os.getcwd()`，而是另一个盘的盘符根。同目录还留着 `_probe_f77_attrerror_exit0.log`：那次第一版探针把 API 写错（5.2 没有 `bpy.mesh`），`AttributeError` 完整打在日志里而退出码仍是 `0`，顺手成为 F78 的第二个独立实例。
 - 机制（推测，未经文档证实）：Windows 为每个盘符另存一个「当前目录」，进程的活动盘符未必是脚本的 cwd，相对路径就按那个盘符的当前目录解析。可复述的事实只有一条：**它既不按调用方 cwd，也不按 `.blend` 所在目录**（`tools/previz/geo_gate.py` 的 `.blend` 在 `02_sets/previz/`，产物却去了另一个盘的盘符根）。
 - 修法：把路径交给外部进程前，一律在自己这一侧解析成绝对路径——`geo_gate.py:834` `scene.render.filepath = os.path.abspath(a["view"])`；改后同一条 `Saved:` 行的目录段变成项目里的绝对路径（`.../order37/02_sets/previz/ep05_s016_previz_view.png`，台账件）。同理适用于 ffmpeg 输出、子 shell 的重定向目标：不要指望对方理解你的 cwd，也不要指望 `bpy.path.abspath` 替你补。
-- 推广：产物落点对不上，先读宿主程序打印的**实际路径**，不要凭脚本里写的相对串推断。测试外部程序的路径行为时记得清场——本轮那次 32×32 探针图落在另一个盘的盘符根，已核实删除。
+- 推广：产物落点对不上，先读宿主程序打印的**实际路径**，不要凭脚本里写的相对串推断。测试外部程序的路径行为时记得清场——探针落在另一个盘盘符根的那张图每次跑完都要删并核实（12-09 两轮各自核过 `No such file`），且**把脚本与日志留在项目侧**，否则下一轮只能引台账。
 
 ## F78 Blender 对 `-P` 脚本抛出的异常仍然 exit 0，未捕获异常与成功在退出码上不可区分
 
 - 现象：`geo_gate.py` 主体抛异常时，`blender -b … -P geo_gate.py` 的退出码仍是 0。编排侧只看退出码就把这次跑当成「闸门通过」，而报告 JSON 根本没写出来。
-- 决定性证据（12-09 本轮实测）：`--factory-startup` 跑一份末尾 `raise RuntimeError("intentional probe failure")` 的脚本，stdout 里 traceback 完整（日志含 2 行 `RuntimeError`），退出码仍 `0`；同一台机器上干净脚本也是 `0`。两个 0 之间没有任何可判别信息。测量口径本身也要交代：`blender … | tail` 的 `$?` 是 `tail` 的退出码，第一次测就是被这个骗过去的——判退出码必须先重定向到文件，再看 `$?`（属 F73 同族：尺子要能看见被测变化）。
+- 决定性证据（12-09 实测，留档件在项目侧 `02_sets/previz/_probe_f78_exit.py`，`-- raise` / `-- clean` 同一脚本分岔）：`--factory-startup` 跑末尾 `raise RuntimeError("intentional probe failure")` 的脚本，stdout 里 traceback 完整（`_probe_f78_raise.log` 含 2 行 `RuntimeError`），shell 侧 `RAISE_EXIT=0`；同机同脚本走 clean 分支也是 `CLEAN_EXIT=0` 且打印到脚本末尾。两个 0 之间没有任何可判别信息（另一路独立实例见 F77：一份 `AttributeError` 崩在半路的脚本同样回 0）。测量口径本身也要交代：`blender … | tail` 的 `$?` 是 `tail` 的退出码，第一次测就是被这个骗过去的——判退出码必须先重定向到文件，再看 `$?`（属 F73 同族：尺子要能看见被测变化）。
 - 机制：Blender 把 `-P` 脚本的异常当作「脚本运行结束」而非「进程失败」，只在日志里打印 traceback，不设置非零退出码。这与 F70 的「主路径崩了回落到保守默认仍打绿灯」同形：降级路径的绿灯和主路径的绿灯长得一模一样。
 - 修法：① 脚本自己把异常翻成退出码——`geo_gate.py:845-846` 在 `main()` 外层 `except Exception: traceback.print_exc(); sys.exit(4)`（`SystemExit` 原样抛，不吞编排侧的重试信号），使「脚本崩了」至少落在一个非零码上；② 编排侧不得只信退出码，判据必须是**退出码 + 产物双读**：本产线的闸门判据就是 `exit_code` 与报告里的 `verdict`/`counts`/`instruments` 同时成立，报告解析不出来即视为失败；③ 新增任何「外部进程 + 脚本」机检时，先跑一次故意抛异常的负例，确认外层真的看得见（这条要写进派工单，不是事后补）。
 - 推广：宿主程序（Blender、ffmpeg、浏览器扩展宿主、CI runner）的退出码不是脚本的退出码。凡是把判据外包给宿主的通道，成功条件应该由脚本写出的产物来定义，退出码只当辅助信号。
