@@ -26,6 +26,17 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 姿态其实在生效，我把尺子绑在了看不见它的地方（0.5.29）
+
+给 GEO-5（运镜不穿帮）做姿态前置探针时，`pb.rotation_euler=(0,45°,0)` 回读正常、子骨世界平移却一动不动，`view_layer.update()`、插关键帧、退出重进 POSE、存盘重开全都「没变」——据此写下「Blender 5.2 headless 姿态旋转通道不生效，只有直写 `pb.matrix` 才生效」。若成立，previz 工位的角色摆位要整套换实现。换一路原理复测（渲染像素 + 解析预测）后该结论作废：绕**骨轴**转 45° 时质心确实不动，而面积 400 → 560 px（≈×√2）——这正是纯扭转该有的结果，不是失效；改用俯仰轴，骨挂立方体 `matrix_world.translation` 落在解析值 `(0,-sin45,cos45)`，同帧像素质心位移 **29.0 px**、解析预测 **29.29 px**；双骨链 spine→chest + 蒙皮立方体在 30° 俯仰下顶点世界 AABB `y_min -0.5→-1.058 / z_max 1.25→1.3325` 与 `-0.5cos30-1.25sin30` 逐位吻合，手 K `frame_set(10)` 给 60°。骨矩阵、蒙皮网格、渲染三处一致 ⇒ 姿态在 background 全程生效，错的是断言选的量。
+
+- **F73 入册**（库 71 → 72 条；F72 号段留给项目侧 s020「局部重绘＝整帧重生成」那条，已在库首声明缺号是有意保留，防止下次拿空号另立一事）：`pose.bones[x].matrix.translation` 对「绕骨头自身的旋转」数学上恒为常量，于是「被测没变」与「尺子看不见被测变」在数据上完全同形，且矩阵回读两边都长得像一次成功的实验。修法写成硬前置——姿态相关机检喂数据前必须 assert 一个对旋转敏感的量相对 rest 真变了（子骨绝对平移 / 骨四元数角差 / 蒙皮顶点世界 AABB 三选一），不过就 fail 并打印「姿态未生效」，禁止在 rest 姿态上产出 posed 结论；配负例门：故意不摆姿态时 GEO-5 必须 fail。
+- 同族另两例一并写进 F73 的机制段：`scene.render.bl_rna.properties["engine"].enum_items` 在 5.2 只报 `['BLENDER_EEVEE']`，`BLENDER_WORKBENCH` / `CYCLES` 其实可赋值，真集合只在试赋值抛出的 `TypeError` 串里露出——据此曾误写「5.2 已无独立 Workbench 引擎枚举」，后果是把一台 CPU-only 的机检门推给慢 5.6× 的 EEVEE；object-ID 比色把 PNG 按 `Non-Color` 读回拿到的是 sRGB 编码值（linear 0.4→0.665、0.2→0.484），只有 8 个不动点能碰上，35 物体造出 8 个假阳性。
+- 成本口径入档（768×1344、16-bit、透明底、CPU）：Workbench **1.83 s/帧**、Cycles 1-sample 1.68 s、headless EEVEE **10.35 s** ⇒ 8 机位 × 1 帧 ≈ 15 s，GEO-5 的机位数 M 可线性预算。选 Workbench 的理由是快，不是「5.2 没有 Workbench」。
+- 清掉 0.5.28 交付证据里挂账的一行：`h3_mark_color.py` 的 `--control` help 原写「every finding is measured against this box's own change」，而 MC-05 是对照无关的（`test_a_collapse_is_claimed_without_needing_a_control_box` 钉住这点），该文案会把人引向「改了对照盒就能撤掉 MC-05 的主张」。现改为说明对照盒自身带着同一层盒子风险，判词前要读它的 `control_relief_gain` 序列。
+- `SKILL.md` 预演一节补上「旋转敏感量断言 + 引擎靠试赋值 + Workbench 成本」——这条纪律要在做预演的那一刻用上，不该等人翻到失败库才发现。
+- 未随本轮交付：GEO-1..5 的机检脚本仍未进插件（`LANDING_PLAN.md` 阶段 0 的 L1/L2/L4–L7 是待办，纯 CPU）；本轮零 GPU 改动，take 5 仍排队等显存。
+
 ## 盒子转出颊部，读数变平，MC 闸给了满分（0.5.28）
 
 拿 0.5.27 刚装好的尺子验 ep05 s018 take 4，输出 `PASS`、`findings=无`、exit 0。把尺子真正在用的两个盒画回那 12 个采样帧（`09_logs/_qc_ep05_take4_boxes.py`）才看见：n38 起疤盒 `494,286,36,32` 压在颞部和头发上，对照盒 `556,286,36,32` 里是整只耳朵——颊早就出了框。根因不在阈值：MC-01/02/04 全是「相对已签关键帧的**涨幅**」判据，盒子一旦不再包含那条带，所有读数只会变小，一条也触发不了；唯一看绝对状态的 MC-03 判的是「可用像素不足」，皮肤不是不可用，只是没东西可量。

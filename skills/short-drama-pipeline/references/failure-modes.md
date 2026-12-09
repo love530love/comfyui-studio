@@ -1,6 +1,6 @@
 # 失败模式库（本机产线实测）
 
-每条按"现象 → 机制 → 最便宜修法"记录。新踩的坑先写这里，再改流程。
+每条按"现象 → 机制 → 最便宜修法"记录。新踩的坑先写这里，再改流程。缺号是有意保留，不要拿来用：F72 记在项目侧变更台账（s020「局部重绘＝整帧重生成」），本库不重复立号。
 
 ## F01 表情冻结
 
@@ -489,3 +489,10 @@
 - 修法：① G4 里凡引用锚定窗口，判词前必须出一张「同一窗口并排画在关键帧与该帧」的目视核定图（`_qc_ep05_take4_boxes.py` 那类拼图），核不出「窗口还在颊部」就记 `unmeasurable`，既不签 PASS 也不签新增标记；② 自动跟框不得签 G4，跟框得分只证明「某处像补丁」；③ **撤回** F67 里「改挂不需要参照的尺（shade 脊 + px@thr）」这条建议——那两把尺同一个盲区；④ 据此重开 s020 的验收口径，公布过的「成片新增细长暗脊 shade 42–44」不再作为 s020 的定罪证据。顺带记录两条量测下限：s007 可见颊只有 22×18px（396px），area≥300 要求占满 76%，小疤原理上量不出；s015 f80/f83 逆光，走廊 `mean_r_minus_b` 为 −12.6/−13.2，皮肤守卫在那里无法确认窗口落在皮肤上。
 - 推广：假设「提示词写了疤的路径 ⇒ 不该露疤的镜会长出疤」被当场否证——s015 带 3 次 scar 提及加那条路径从句，与零提及的 s016 一样干净，四镜都无脊，假设既未被支持也失去意义。凡「参照物会动所以自动跟它」的测量，产物里必须自带可见证据（把跟到/钉死的窗口画回原帧），否则假阳与假阴都没有被发现的机会；同一问题有两个独立实现时一定要并排比数字，而不是挑一个信。
 
+## F73 尺子绑在对变化不敏感的量上：姿态其实在生效，我却判了「不生效」
+
+- 现象：12-09 给 GEO-5（运镜不穿帮）做姿态前置探针。`_probe_pose3.py` 里写 `pb.rotation_euler=(0,45°,0)` 后回读 `readback_euler [0.0, 45.0, 0.0]` 正常，但子骨 `head` 的世界平移不动；`view_layer.update()`、`data.update_tag()`、`ob.update_tag()`、`scene.frame_set()`、`vl.depsgraph.update()`、插关键帧再 `frame_set`、退出再进 POSE 模式、甚至存盘重开（`_probe_pose7a.py` / `_probe_pose7b.py` → `POSE7 {"reopened_spine_Y": -0.0, "reopened_head_t": [0.0,0.0,0.5]}`）全部「没变」。据此写下结论：「Blender 5.2 headless 姿态旋转通道不生效，只有直写 `pb.matrix` 才生效」。若成立，previz 工位的角色摆位要整套换实现。
+- 决定性证据（换一路原理，不看矩阵看像素）：`_probe_pose8.py` 用 Workbench 把骨挂立方体渲出来（正交相机 `ortho_scale=4` 配 400px ⇒ 100 px/单位）。绕**骨轴（局部 Y）**转 45° 时**质心不动、面积 400 → 560 px（≈×√2）**——朝向变了而位置没变，这正是纯扭转该有的结果，不是失效。改用局部 X（俯仰）后 `_probe_pose9.py`：`cube.matrix_world.translation = (0, -0.7071, 0.7071)`，等于解析值 `(0,-sin45,cos45)`；同帧像素质心位移 **29.0 px**，解析预测 **29.29 px**，差 0.3 px。`_probe_pose10.py` 双骨链 spine→chest + 蒙皮立方体（vertex group 权重 1.0 + `ARMATURE` modifier）：30° 俯仰 ⇒ `chest_t (0,-0.5,0.866)`、顶点世界 AABB `mesh_y_min -0.5 → -1.058`、`mesh_z_max 1.25 → 1.3325`，与 `-0.5cos30-1.25sin30` / `0.5sin30+1.25cos30` 逐位吻合；手 K 动画 `frame_set(10)` ⇒ `chest_t (0,-0.866,0.5)` = 60°。**骨矩阵、蒙皮网格、渲染三处一致：姿态在 background 全程生效。** 误判结论撤回，`_probe_pose.py`、`_probe_pose2/4/5/6/7a/7b.py` 与临时 `_pose7.blend` 已删，只留 8/9/10 与同名 `.log`。
+- 机制：断言选的量是 `pose.bones[x].matrix.translation`。**绕骨头自身的旋转不可能改变骨头的位置**（rig 在原点 ⇒ 该量恒 `(0,0,0)`）；同理纯绕骨轴的扭转不可能移动子骨。于是「被测没变」与「尺子看不见被测变」在数据上完全同形，且两种情况下矩阵回读都是「成功写入」的样子，格外像一次成功的实验。同一族另外三例（同日实测）：① 用 GEO-1「在画面内」去推 GEO-3「看得见」——`back_wall` 同时是 `in_frame 0.8364` 与 `visible_px 0`，我据此写过「但墙显然可见」，错；② 用 `scene.render.bl_rna.properties["engine"].enum_items` 判可用引擎——5.2 只报 `['BLENDER_EEVEE']`，而 `BLENDER_WORKBENCH` / `CYCLES` 实际可赋值，真集合只在 `TypeError: enum "HYDRA_STORM" not found in ('BLENDER_EEVEE', 'BLENDER_WORKBENCH', 'CYCLES')` 的报错串里露出，据此我曾写下「5.2 已无独立 Workbench 引擎枚举」；③ object-ID 比色时把 PNG 按 `Non-Color` 读回——返回的是 sRGB 编码值（linear 0.4→0.665、0.2→0.484），只有 8 个「不动点」颜色能碰上，35 物体里 8 个假阳性，`straw2` 白拿了 `cup1` 的 14698 px。
+- 修法：写进 GEO 门硬前置（`LANDING_PLAN.md` §3.5 结论 9、§3.2 GEO-5 行、§5 阶段 1 出口判据）。**姿态相关机检在投喂数据前必须 assert 一个对旋转敏感的量相对 rest 真的变了**，三选一：① 子骨绝对平移 `ev.pose.bones[child].matrix.translation`（父骨弯曲才变）；② 角差 `pb.matrix.to_quaternion()` vs `ob.data.bones[n].matrix_local.to_quaternion()`；③ 蒙皮网格顶点世界 AABB（`img/data.vertices.foreach_get` 读，最贴近成片）。断言不过 ⇒ 直接 fail 并打印「姿态未生效」，**禁止**在 rest 姿态上产出 posed 结论的 GEO 数字。配套负例门：故意不摆姿态时 GEO-5 必须报 fail。顺带入档成本口径，避免下次又拿 API 自述当选型依据：Workbench **1.83 s/帧** vs Cycles 1-sample 1.68 s vs headless EEVEE **10.35 s**（768×1344、16-bit、透明底、CPU，`_probe_cost.py` → `_probe_cost.log`）——选 Workbench 的理由是比 EEVEE 快 5.6×，不是「5.2 没有 Workbench」。
+- 推广：写「X 没发生」之前先回答一个问题——**如果 X 发生了，我现在读的这个地方会不会变？**答不出推导，就换量或加一路独立通道（渲染 / 解析式 / 第二次测量）。F69/F70/F71 是尺子跟丢了对象，本条是尺子天生看不见被测量，同指一条纪律：**「测不到」和「没变化」必须有不同的输出**，否则机检产的是假证据而不是判词。附带一条：库的自述（RNA 枚举、`hasattr`、docstring、版本号）当线索不当证据，「试一下然后读异常文本」常常比「先问它支持什么」更接近真相。

@@ -329,8 +329,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("keyframe", help="the signed still for this shot")
     ap.add_argument("video", help="the delivered mp4")
     ap.add_argument("--box", required=True, help="x,y,w,h in native pixels over the mark")
-    ap.add_argument("--control", required=True, help="x,y,w,h over the same cheek with no mark in it; every "
-                                                     "finding is measured against this box's own change")
+    ap.add_argument("--control", required=True, help="x,y,w,h on reference anatomy with no mark in it; it "
+                                                     "carries the same box hazard one level up, so read its "
+                                                     "control_relief_gain series before trusting either verdict")
     ap.add_argument("--fps", type=float, default=24.0)
     ap.add_argument("--trim", type=float, required=True,
                     help="delivered window in seconds, only where the keyframe framing still holds")
