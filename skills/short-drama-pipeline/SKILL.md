@@ -284,7 +284,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 
 失败现象、机制与最便宜修法见 `references/failure-modes.md`。
 
-镜头语法、空间九格、表演落地、视频提示词模板（单首帧 / 多参考 / 首尾帧）、三点停验收与 R1–R4 审阅见 `references/shot-and-video-craft.md`。多人物走位、复杂机位、跨轴或狭窄空间的镜头，在 G2 前补一次预演（Blender MCP 优先），产物写 `01_series/director/epNN_previs.md`；预演不参与 G3 签字，也不替代 G2。预演里凡靠姿态得出的结论，先断言一个**对旋转敏感**的量相对 rest 真变了（子骨世界平移、骨四元数角差、蒙皮顶点世界 AABB 三选一），断言不过就报「姿态未生效」并停下——`pose.bones[x].matrix.translation` 在绕骨头旋转时恒为常量，拿它当证据会把「尺子看不见」读成「画面没动」（F73）。headless 渲染引擎的可用性只能靠试赋值确认：5.2 的 `enum_items` 只报 `BLENDER_EEVEE`，而 `BLENDER_WORKBENCH` / `CYCLES` 实际可赋值，真集合在 `TypeError` 报错串里；CPU 机检用 Workbench，768×1344 单帧 1.83 s，比 headless EEVEE 快 5.6×。
+镜头语法、空间九格、表演落地、视频提示词模板（单首帧 / 多参考 / 首尾帧）、三点停验收与 R1–R4 审阅见 `references/shot-and-video-craft.md`。多人物走位、复杂机位、跨轴或狭窄空间的镜头，在 G2 前补一次预演（Blender MCP 优先），产物写 `01_series/director/epNN_previs.md`；预演不参与 G3 签字，也不替代 G2。预演里凡靠姿态得出的结论，先断言一个**对旋转敏感**的量相对 rest 真变了（子骨世界平移、骨四元数角差、蒙皮顶点世界 AABB 三选一），断言不过就报「姿态未生效」并停下——`pose.bones[x].matrix.translation` 在绕骨头旋转时恒为常量，拿它当证据会把「尺子看不见」读成「画面没动」（F73）。headless 渲染引擎的可用性只能靠试赋值确认：5.2 的 `enum_items` 只报 `BLENDER_EEVEE`，而 `BLENDER_WORKBENCH` / `CYCLES` 实际可赋值，真集合在 `TypeError` 报错串里；CPU 机检用 Workbench，768×1344 单帧 1.83 s，比 headless EEVEE 快 5.6×。搭好任何一路像素机检后，投喂前必答三问：**阈值是不是随取景/焦距缩放的量**（同一对象在不同镜头上地板不同，推近会让绝对像素地板静默失去牙齿，F74）、**回归基线有没有自带相机**（没记 `camera` 的基件不能证同视图，弃权必须高于真 FAIL，F75）、**宿主进程的退出码能不能区分崩溃与成功**（Blender 对 `-P` 脚本抛异常仍 exit 0，相对 `render.filepath` 还会落到调用目录之外，F77/F78）。射线与像素两把尺打架时先分辨哪把在该尺度有分辨率，别加采样预算（F76）。
 
 ## 短镜头成套与断点续做（ep03 起强制）
 

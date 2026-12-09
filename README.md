@@ -26,6 +26,17 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 阈值跟着镜头走、基线不记相机、宿主 exit 0：预演门的四条量具律与两条宿主坑（0.5.30）
+
+3D 预演闸（GEO-4 侧面=坐标 / GEO-5 机位扫描 worst-wins / GEO-6 换装禁材）在 order37 侧落地后，把这一轮踩到的量具问题立成五条入册，`failure-modes.md` 72 → **77 条**。本轮零代码改动，纯入册——闸脚本仍在项目侧 `D:\ShortDramas\order37\tools\previz\`（104 用例，2–3.5 s/机位，纯 CPU），尚未进插件。
+
+- **F74** 同一枚 `chenmo_scar`、同一分辨率 768×1344，三镜的 `min_visible_px` 地板是 60 / 60 / **300**；s020 一次推近扫描（40→50→62mm）实测像素 1295 → 2023 → 3111 而地板不动 ⇒ 余量 4.3×→10.4×，三站全报 PASS。像素数随 1/d² 走，绝对地板每换镜头就悄悄换一次判据；反方向同轮出现：s012 三根吸管是 px 规则 FAIL（206 vs 145/142/143）、frac 规则 PASS（0.02 vs 0.29）——两把尺在不同尺度上各自钝。
+- **F75** 旧的像素回归基线 `_probe_truth*.json` 顶层**没有 `camera` 键**（本轮复核，我此前写的「`camera: null`」不准，键缺失与键为空判据不同），却带全套 px/frac 数字看着可用。修法把 `arbiter_row` 改三分岔（读不到/没记相机 ⇒ `arbiter_baseline`；`loc` 不同 ⇒ `arbiter_view`；同视图才进 `arbiter_closure`），并把四态优先级定死 **4 > 1 > 3 > 0**：`_neg_s012_nocamera_geo.json` 是 `{PASS 58, FAIL 3, UNKNOWN 0, UNMEASURABLE 1}`、`exit_code 4`——**三条真 FAIL 原样在册，整案仍取弃权**，补齐自证相机的基线后同一镜回 `FAIL (1)`。
+- **F76** 疤痕行的射线计数在特写上偏 34 %/47 %/23 %，而 **budget 从 800 提到 4000 只把 47 % 改成 46 %**（`_tmp_s018_b4000.json` 逐字 `the ray count is 46 % off the pixel arbiter, so no threshold is settled by this ruler`）⇒ 是格点先验不是采样量。`UNC_CAP` 从 0.30 收成与 `CALIB_TOL` 同一个 0.20，超限改由像素裁判判（`rule="arbiter_px"`）并用 `calib_row(..., rescued=)` 把该对象剔出射线统计，`scored` 只剩 1 个时不再用中位数重复定罪。
+- **F77 / F78** 两条宿主坑本轮**独立复现**（不靠台账）：cwd=`D:\ShortDramas`、脚本内 `os.getcwd()` 同值，`render.filepath="_probe_rel_out.png"` 却打印 `Saved: 'C:\_probe_rel_out.png'`，且 `bpy.path.abspath()` 原样返回不补路径 ⇒ 交外部进程前必须自己 `os.path.abspath`（`geo_gate.py:834`）；`--factory-startup` 跑末尾 `raise` 的脚本，traceback 完整而退出码仍是 **0**，与干净脚本不可区分 ⇒ 脚本外层要把异常翻成非零码（`geo_gate.py:845-846`），编排侧判据必须退出码 + 产物双读。附带一条测法：`blender … | tail` 的 `$?` 是 `tail` 的，第一次测就被这个骗过——正是 F73 同族。
+- `SKILL.md` 预演一节同步加「投喂前先看阈值来源 / 基线相机 / 宿主退出码」三问，纪律要用在搭门的那一刻。
+- 未随本轮交付：① 报告仍不记 `--regression` 的路径与 sha256（`geo-gate/v1` 只落对象名 `"Camera"`），可追溯性缺口待升 `v2`；② 闸门「故意不摆姿态时 GEO-5 必须 fail」的规约与实现不一致（实现是仪器级 `UNMEASURABLE(4)`，弃权高于 FAIL），已作为偏差登记、未静默降级，待裁定；③ 引擎枚举/姿态两条仍只在项目文档，未写成机检。
+
 ## 姿态其实在生效，我把尺子绑在了看不见它的地方（0.5.29）
 
 给 GEO-5（运镜不穿帮）做姿态前置探针时，`pb.rotation_euler=(0,45°,0)` 回读正常、子骨世界平移却一动不动，`view_layer.update()`、插关键帧、退出重进 POSE、存盘重开全都「没变」——据此写下「Blender 5.2 headless 姿态旋转通道不生效，只有直写 `pb.matrix` 才生效」。若成立，previz 工位的角色摆位要整套换实现。换一路原理复测（渲染像素 + 解析预测）后该结论作废：绕**骨轴**转 45° 时质心确实不动，而面积 400 → 560 px（≈×√2）——这正是纯扭转该有的结果，不是失效；改用俯仰轴，骨挂立方体 `matrix_world.translation` 落在解析值 `(0,-sin45,cos45)`，同帧像素质心位移 **29.0 px**、解析预测 **29.29 px**；双骨链 spine→chest + 蒙皮立方体在 30° 俯仰下顶点世界 AABB `y_min -0.5→-1.058 / z_max 1.25→1.3325` 与 `-0.5cos30-1.25sin30` 逐位吻合，手 K `frame_set(10)` 给 60°。骨矩阵、蒙皮网格、渲染三处一致 ⇒ 姿态在 background 全程生效，错的是断言选的量。

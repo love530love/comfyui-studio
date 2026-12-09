@@ -496,3 +496,42 @@
 - 机制：断言选的量是 `pose.bones[x].matrix.translation`。**绕骨头自身的旋转不可能改变骨头的位置**（rig 在原点 ⇒ 该量恒 `(0,0,0)`）；同理纯绕骨轴的扭转不可能移动子骨。于是「被测没变」与「尺子看不见被测变」在数据上完全同形，且两种情况下矩阵回读都是「成功写入」的样子，格外像一次成功的实验。同一族另外三例（同日实测）：① 用 GEO-1「在画面内」去推 GEO-3「看得见」——`back_wall` 同时是 `in_frame 0.8364` 与 `visible_px 0`，我据此写过「但墙显然可见」，错；② 用 `scene.render.bl_rna.properties["engine"].enum_items` 判可用引擎——5.2 只报 `['BLENDER_EEVEE']`，而 `BLENDER_WORKBENCH` / `CYCLES` 实际可赋值，真集合只在 `TypeError: enum "HYDRA_STORM" not found in ('BLENDER_EEVEE', 'BLENDER_WORKBENCH', 'CYCLES')` 的报错串里露出，据此我曾写下「5.2 已无独立 Workbench 引擎枚举」；③ object-ID 比色时把 PNG 按 `Non-Color` 读回——返回的是 sRGB 编码值（linear 0.4→0.665、0.2→0.484），只有 8 个「不动点」颜色能碰上，35 物体里 8 个假阳性，`straw2` 白拿了 `cup1` 的 14698 px。
 - 修法：写进 GEO 门硬前置（`LANDING_PLAN.md` §3.5 结论 9、§3.2 GEO-5 行、§5 阶段 1 出口判据）。**姿态相关机检在投喂数据前必须 assert 一个对旋转敏感的量相对 rest 真的变了**，三选一：① 子骨绝对平移 `ev.pose.bones[child].matrix.translation`（父骨弯曲才变）；② 角差 `pb.matrix.to_quaternion()` vs `ob.data.bones[n].matrix_local.to_quaternion()`；③ 蒙皮网格顶点世界 AABB（`img/data.vertices.foreach_get` 读，最贴近成片）。断言不过 ⇒ 直接 fail 并打印「姿态未生效」，**禁止**在 rest 姿态上产出 posed 结论的 GEO 数字。配套负例门：故意不摆姿态时 GEO-5 必须报 fail。顺带入档成本口径，避免下次又拿 API 自述当选型依据：Workbench **1.83 s/帧** vs Cycles 1-sample 1.68 s vs headless EEVEE **10.35 s**（768×1344、16-bit、透明底、CPU，`_probe_cost.py` → `_probe_cost.log`）——选 Workbench 的理由是比 EEVEE 快 5.6×，不是「5.2 没有 Workbench」。
 - 推广：写「X 没发生」之前先回答一个问题——**如果 X 发生了，我现在读的这个地方会不会变？**答不出推导，就换量或加一路独立通道（渲染 / 解析式 / 第二次测量）。F69/F70/F71 是尺子跟丢了对象，本条是尺子天生看不见被测量，同指一条纪律：**「测不到」和「没变化」必须有不同的输出**，否则机检产的是假证据而不是判词。附带一条：库的自述（RNA 枚举、`hasattr`、docstring、版本号）当线索不当证据，「试一下然后读异常文本」常常比「先问它支持什么」更接近真相。
+
+## F74 可见性阈值绑在随取景缩放的像素量上：推近镜头里同一把尺静默失去牙齿，宽角那站还照报 PASS
+
+- 现象：12-09 给 GEO-3（「标记必须看得见」）落两条规则——`min_visible_px`（绝对像素）与 `min_visible_frac`（占自身投影面积比）。同一枚 `chenmo_scar`，三镜分辨率都是 768×1344，地板却是 **60 / 60 / 300 px**（order37 项目侧 `02_sets/previz/ep05_s016/s018/s020_previz_geo.json`，下同）。s020 一次机位扫描（`A_wide 40mm → B_CU 50 → C_tight 62`）里同一对象实测 **1295 → 2023 → 3111 px**，地板固定在 300 不动 ⇒ 余量从 4.3× 涨到 10.4×，三站 `state` 全是 PASS——报告看不出尺子在变钝。反方向同日出现：s012 的 `straw0/1/2` 被 `min_visible_px`（阈值 206 vs 实测 145/142/143）判 FAIL，而 `min_visible_frac`（0.02 vs 0.2943/0.2914/0.2884）三根全 PASS（`ep02_s012_geo.json`）。
+- 机制：像素数是焦距与距离的单调函数（投影面积 ∝ 1/d²），所以任何「绝对像素地板」都在跟着相机走；把它当跨镜头可比的常量，等于每换一个镜头悄悄换一次判据。它不显眼的原因是失效方向只会让规则更宽松（多报 PASS），不会造假阳，因此没有任何一条判决会提示「这站我已经量不动了」。而比例规则在小物体上同样钝：吸管 `solo_px` 492，占总帧 0.000477，frac 阈值 0.02 形同虚设——两把尺各自在不同尺度上钝，只有同时用才抓得住。
+- 修法：① 阈值随镜头算、不写死，且**报告里每站每行都落 `rules.{threshold, value, tripped}`**（上面三镜的 60/60/300 就是靠这个字段当场对出来的）；② px 与 frac 两条同时保留，任一 tripped 即 FAIL（s012 那三条 FAIL 只可能由 px 规则抓到）；③ 运镜扫描必须 worst-wins 收口：`gatelib.geo5_row`（`tools/previz/gatelib.py:470`）对每个 `(check, object)` 只出一行，任一站 FAIL 即整行 FAIL，detail 记 `8 rules held at 3/3 stations`，防止「三站里最松那站」被当成判决；④ 采样不足申报机位数 ⇒ 直接 `UNMEASURABLE(4)`，不允许用跑到的站数当分母报通过率。
+- 推广：凡是量纲跟被测量自身尺度走的门（像素数、时长、字节数、面积），要么归一到不随尺度变的量，要么把阈值和实测一起写进产物。跨镜头比较的判据，报告里没有阈值来源就等于没有判据——读者无法区分「稳」与「我瞎了」。
+
+## F75 像素回归基线不记相机就无法证明「同一视图」，所以弃权必须高于真 FAIL
+
+- 现象：12-09 拿旧的像素基线跑 `--regression`，整案回 `UNMEASURABLE (4)`，逐字 `instrument arbiter_baseline UNMEASURABLE the baseline records no camera, so its view cannot be proven`（order37 项目侧 `02_sets/previz/_neg_s012_nocamera.log` 第 5、9 行；产物 `_neg_s012_nocamera_geo.json`）。
+- 机制：仲裁通道（把同场景渲成 object-ID 图逐对象数像素）只在「基线与当前渲染同机位同镜头」时成立。旧基件带着一整套 px/frac 数字、看起来完全可用，实际上**没有可比性证明**。复核结果（本轮实测，非推测）：`_probe_truth.json` / `_probe_truth_fixed.json` / `_probe_truth_frac.json` 三份的顶层键里**根本没有 `camera` 这个键**（我一度写成「`camera: null`」，已更正——键缺失与键为空在 JSON 里不是一回事，判据也不同）；修好的基件 `_truth_s012.json` `a19e2146…` 等四份才带 `camera {loc, rot_deg, lens, shift_x, shift_y}`。
+- 修法：`gatelib.arbiter_row`（`gatelib.py:629`）三分岔——基线读不到或没记相机 ⇒ `arbiter_baseline UNMEASURABLE`；记了相机但 `loc` 不同 ⇒ `arbiter_view UNMEASURABLE`（`_tmp_s018_wrongview.json` 逐字 `the baseline is not this view (loc differs from the baseline), so the pixel counts are not comparable`）；只有同视图才落到 `arbiter_closure`。四态优先级定死 **4 > 1 > 3 > 0**，于是 `_neg_s012_nocamera_geo.json` 的 counts 是 `{PASS 58, FAIL 3, UNKNOWN 0, UNMEASURABLE 1}`、`exit_code 4`：**三条真 FAIL 原样在册，整案仍取 4**——既不洗白成 PASS，也不假装已经定罪；补齐自证相机的基线后同一镜头回到 `FAIL (1)`。
+- 推广：任何「拿历史产物当裁判」的机检，裁判件必须自带可比性证明（相机/种子/分辨率/版本哈希）。弃权与判决必须是不同的输出，且弃权不计入「通过」——`counts` 四个桶都要报，`exit_code` 取优先级最高那个。
+- ⚠ 未闭合：`geo-gate/v1` 的报告只落 `camera: "Camera"`（对象名），不记这次 `--regression` 指向哪个文件、其 sha256 是多少 ⇒「这次标定对着哪份基线」在盘上仍不可追溯。升 `v2` 要把基线路径+哈希与输入 set/shot JSON 哈希写进每份报告。
+
+## F76 射线计数在小于可分辨尺寸的对象上系统性偏 23–47 %：加采样无用，改由像素裁判并把该对象剔出射线统计
+
+- 现象：三镜的疤痕行全部不是射线判的——`arbiter judged min_visible_px >= 60, min_visible_frac >= 0.6 (ray was 34 % off)`（s016）、`(ray was 47 % off)`（s018）、`>= 300 … (ray was 23 % off)`（s020），三份报告均在 order37 项目侧 `02_sets/previz/`。
+- 机制：射线从眼点向格点采样，命中精度受格点密度限制；对象越小、或贴附在更大表面上（疤痕挂在头部网格上），自身面积的相对误差就被放大。同场景 `head` 的 `unc_rel` 0.05–0.08，而 `char_hood` 0.172、`collar` 0.1322（`ep02_s012_geo.json` 的 `measured[]`）——误差随对象形状与自遮挡变化，不随采样预算变化。**加预算不是解法**：s018 把 `--budget` 从 800 提到 4000（`_tmp_s018_b4000.json`），疤痕射线偏差只从 **47 % 变成 46 %**，整案仍 `UNMEASURABLE`，逐字 `chenmo_scar: the ray count is 46 % off the pixel arbiter, so no threshold is settled by this ruler`。这是格点先验，不是采样量。
+- 修法：`UNC_CAP = CALIB_TOL = 0.20`（`gatelib.py` 常量块，12-09 从 `0.30` 收紧成「一个阈值」）。超过即不让射线判决：该行改由像素裁判判（`rule="arbiter_px"`，px/frac 取像素值，`band = 0.0`），并用 `calib_row(errs, declared, rescued=...)` 把它从射线统计里剔除（`scored`），免得一个已知失效尺把中位数带偏；`scored` 只剩 1 个对象时不再用中位数重复定罪（`len(scored) > 1`）。标定行尾追 `, 1 arbiter-judged`，让读者看得见有对象被救判而不是全部通过标定。
+- 推广：两把尺互相矛盾时，先分辨「哪一把在这个尺度上有分辨率」，不要取平均、不要加预算。判据要能指出自己的失效尺度——本条的可复现证据正是「budget ×5 只动 1 个百分点」这种对仪器本身的测量。
+
+## F77 Blender 的 `-b -P` 把相对 `render.filepath` 解析到调用目录之外，产物落到项目外
+
+- 现象：给 previz 出目视核定图时传相对路径，Blender 的 `Saved:` 行显示文件落在**另一个盘的盘符根**（`C:` 根 + 我给的相对路径 `02_sets\previz\ep05_s018_previz_view.png`，同 `s020`）——图不在项目里，而脚本一路正常（逐字引文见 order37 项目侧 `09_logs/change_log.md` 第 3 节 H 行，`v2026.12.09-4`；原始日志 `_tmp_view_s018.log` / `_tmp_s016_fix.log` 已不在盘上）。
+- 决定性证据（12-09 本轮独立复现，不依赖台账）：`blender -b --factory-startup -P probe.py`，shell cwd 设在项目所在的盘（D 盘某目录），脚本内 `os.getcwd()` 回的是同一个 cwd，设 `scene.render.filepath = "_probe_rel_out.png"` 后 32×32 Workbench 出图，Blender 打印的 `Saved:` 行却落在**另一个盘的盘符根**（`C:` 根 + 同名文件）——即产物目录既不等于 shell cwd 也不等于 `os.getcwd()`。顺带否证一个想当然的修法：`bpy.path.abspath(scene.render.filepath)` 原样返回 `_probe_rel_out.png`，**不会**补成绝对路径。
+- 机制（推测，未经文档证实）：Windows 为每个盘符另存一个「当前目录」，进程的活动盘符未必是脚本的 cwd，相对路径就按那个盘符的当前目录解析。可复述的事实只有一条：**它既不按调用方 cwd，也不按 `.blend` 所在目录**（`tools/previz/geo_gate.py` 的 `.blend` 在 `02_sets/previz/`，产物却去了另一个盘的盘符根）。
+- 修法：把路径交给外部进程前，一律在自己这一侧解析成绝对路径——`geo_gate.py:834` `scene.render.filepath = os.path.abspath(a["view"])`；改后同一条 `Saved:` 行的目录段变成项目里的绝对路径（`.../order37/02_sets/previz/ep05_s016_previz_view.png`，台账件）。同理适用于 ffmpeg 输出、子 shell 的重定向目标：不要指望对方理解你的 cwd，也不要指望 `bpy.path.abspath` 替你补。
+- 推广：产物落点对不上，先读宿主程序打印的**实际路径**，不要凭脚本里写的相对串推断。测试外部程序的路径行为时记得清场——本轮那次 32×32 探针图落在另一个盘的盘符根，已核实删除。
+
+## F78 Blender 对 `-P` 脚本抛出的异常仍然 exit 0，未捕获异常与成功在退出码上不可区分
+
+- 现象：`geo_gate.py` 主体抛异常时，`blender -b … -P geo_gate.py` 的退出码仍是 0。编排侧只看退出码就把这次跑当成「闸门通过」，而报告 JSON 根本没写出来。
+- 决定性证据（12-09 本轮实测）：`--factory-startup` 跑一份末尾 `raise RuntimeError("intentional probe failure")` 的脚本，stdout 里 traceback 完整（日志含 2 行 `RuntimeError`），退出码仍 `0`；同一台机器上干净脚本也是 `0`。两个 0 之间没有任何可判别信息。测量口径本身也要交代：`blender … | tail` 的 `$?` 是 `tail` 的退出码，第一次测就是被这个骗过去的——判退出码必须先重定向到文件，再看 `$?`（属 F73 同族：尺子要能看见被测变化）。
+- 机制：Blender 把 `-P` 脚本的异常当作「脚本运行结束」而非「进程失败」，只在日志里打印 traceback，不设置非零退出码。这与 F70 的「主路径崩了回落到保守默认仍打绿灯」同形：降级路径的绿灯和主路径的绿灯长得一模一样。
+- 修法：① 脚本自己把异常翻成退出码——`geo_gate.py:845-846` 在 `main()` 外层 `except Exception: traceback.print_exc(); sys.exit(4)`（`SystemExit` 原样抛，不吞编排侧的重试信号），使「脚本崩了」至少落在一个非零码上；② 编排侧不得只信退出码，判据必须是**退出码 + 产物双读**：本产线的闸门判据就是 `exit_code` 与报告里的 `verdict`/`counts`/`instruments` 同时成立，报告解析不出来即视为失败；③ 新增任何「外部进程 + 脚本」机检时，先跑一次故意抛异常的负例，确认外层真的看得见（这条要写进派工单，不是事后补）。
+- 推广：宿主程序（Blender、ffmpeg、浏览器扩展宿主、CI runner）的退出码不是脚本的退出码。凡是把判据外包给宿主的通道，成功条件应该由脚本写出的产物来定义，退出码只当辅助信号。
+
