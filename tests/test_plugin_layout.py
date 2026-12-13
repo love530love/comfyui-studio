@@ -86,5 +86,29 @@ class LauncherTests(unittest.TestCase):
             compile(path.read_text(encoding="utf-8"), str(path), "exec")
 
 
+class FailureModeLibraryTests(unittest.TestCase):
+    """The library grows by append-only transfers, and the transfer is a hand-written doc edit with
+    no test reading it, so a duplicated or skipped number ships silently. Asserted as an invariant
+    (not a count) so the next entry needs no edit here; the declared gap is the library's own
+    header line, which says a hole number may not be reused."""
+
+    GAP = {72}
+
+    def setUp(self):
+        text = (SKILLS / "short-drama-pipeline" / "references" / "failure-modes.md").read_text(encoding="utf-8")
+        self.nums = [int(n) for n in re.findall(r"^## F(\d+)\b", text, re.M)]
+        self.assertTrue(self.nums, "no `## FNN` headings found — the probe is wrong, not the file")
+
+    def test_numbers_are_appended_in_order(self):
+        self.assertEqual(self.nums, sorted(self.nums))
+
+    def test_no_number_is_claimed_twice(self):
+        dupes = {n for n in self.nums if self.nums.count(n) > 1}
+        self.assertEqual(dupes, set())
+
+    def test_only_the_declared_gap_is_missing(self):
+        self.assertEqual(set(range(1, max(self.nums) + 1)) - set(self.nums), self.GAP)
+
+
 if __name__ == "__main__":
     unittest.main()
