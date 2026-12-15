@@ -60,6 +60,24 @@ class ParsingTests(unittest.TestCase):
         segments = delivery_qc.parse_freezedetect(stderr)
         self.assertEqual(segments, [{"start": 4.5, "end": 6.0, "duration": 1.5}])
 
+    def test_freezedetect_closes_the_format_ffmpeg_actually_prints(self):
+        # Captured 2026-12-15 from `ffmpeg -vf freezedetect=n=0.002:d=0.5` on order37 ep03_v4.mp4:
+        # one key per line, duration printed before end. The combined form above never appears in
+        # this output, and against it every segment stayed open, so longest_s was always 0.0 and
+        # freeze_frames could not fail - 13 measured freezes of 2.08-3.08 s passed the 0.5 s limit.
+        stderr = (
+            "[Parsed_freezedetect_0 @ 000001] lavfi.freezedetect.freeze_start: 0.541667\n"
+            "[Parsed_freezedetect_0 @ 000001] lavfi.freezedetect.freeze_duration: 3.083333\n"
+            "[Parsed_freezedetect_0 @ 000001] lavfi.freezedetect.freeze_end: 3.625\n"
+            "[Parsed_freezedetect_0 @ 000001] lavfi.freezedetect.freeze_start: 4\n"
+            "[Parsed_freezedetect_0 @ 000001] lavfi.freezedetect.freeze_duration: 3\n"
+            "[Parsed_freezedetect_0 @ 000001] lavfi.freezedetect.freeze_end: 7\n"
+        )
+        segments = delivery_qc.parse_freezedetect(stderr)
+        self.assertEqual(len(segments), 2)
+        self.assertEqual(segments[0], {"start": 0.541667, "end": 3.625, "duration": 3.083333})
+        self.assertEqual(segments[1], {"start": 4.0, "end": 7.0, "duration": 3.0})
+
     def test_silencedetect(self):
         stderr = (
             "[silencedetect @ 000001] silence_start: 0\n"
@@ -72,6 +90,19 @@ class ParsingTests(unittest.TestCase):
         self.assertAlmostEqual(delivery_qc.fraction("24000/1001"), 23.976, places=3)
         self.assertEqual(delivery_qc.fraction("0/0"), None)
         self.assertEqual(delivery_qc.fraction(None), None)
+
+
+    def test_freeze_check_flags_unparsed_segments_instead_of_passing(self):
+        # F143: max(..., default=0.0) folded "the parser saw a freeze_start it could not finish"
+        # into "the longest freeze is 0.0 s", so a truncated or unexpected log reads as PASS.
+        unfinalized = [{"start": 5.0, "end": None, "duration": None}]
+        status, longest, detail = delivery_qc.freeze_check(unfinalized, 0.5)
+        self.assertEqual(status, "WARN")
+        self.assertEqual(longest, 0.0)
+        self.assertEqual(detail, "1 freeze_start line(s) without a parsed duration")
+        self.assertEqual(delivery_qc.freeze_check([], 0.5), ("PASS", 0.0, ""))
+        self.assertEqual(delivery_qc.freeze_check([{"start": 1.0, "end": 4.5, "duration": 3.5}], 0.5),
+                         ("WARN", 3.5, ""))
 
 
 class SpecCheckTests(unittest.TestCase):

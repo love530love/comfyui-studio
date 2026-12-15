@@ -1253,3 +1253,11 @@
 - 修法：拿到比值先做三步——回长文取逐 case 原值（F107：推文是压缩件）；按作者自陈的不对称清单（缓存、编码器身份、峰值 RAM 口径）逐条剔除不可比的那条；裁定句引用对齐后的值，并写明剔除了哪条、为什么。跨引擎同 seed 拼图只可用于定性，不进判据——同批作者本人在同一文里写了反向观察（取景漂移在两个引擎上都出现）。
 - 推广：本条是 F107「回长文」之后的第二步，与 F112（阈值对账先于阈值进口）同族：**进口别人的数之前，先还原这个数是怎么被选出来的**。
 - 出处：引入评估台账第十二批 `:1114` 与 `:1174`。
+
+## F143 解析外部工具输出的量具，夹具要粘自同一次真实 stderr，每条判定先被已知违例证伪
+
+- 现象：交付闸 `delivery_qc.py` 的 `freeze_frames` 在本机永远不可能 FAIL。ep03_v4（24 镜里 11 镜是静帧的 previz 粗剪）被判「PASS 13 / WARN 0 / FAIL 0」，而同一个文件跑同一条 ffmpeg 命令的原始 stderr 明写着 13 段 freeze、最长 3.5 s，超 0.5 s 上限 7 倍。只修解析、不动被测片，重跑即变 WARN `{"segments": 13, "longest_s": 3.5}`。
+- 机制：`parse_freezedetect` 按 `freeze_end: 6.0 | freeze_duration: 1.5` 这种合并行匹配——那是 `silencedetect` 的格式；`freezedetect` 实际每行只打印一个键，且 `freeze_duration` 出现在 `freeze_end` 之前（2026-12-15 采自 `ffmpeg -vf freezedetect=n=0.002:d=0.5`）。于是段永不闭合，`duration` 恒为 None，聚合处 `max((...), default=0.0)` 把「一段都没解析到」折叠成「最长 0.0 s」：量具的空值默认把自己的失效伪装成被测对象的合格。单元测试始终是绿的，因为夹具写的就是这个想象中的格式——**绿测只证明代码符合测试，不证明测试符合世界**。
+- 修法：解析外部工具输出的函数，其夹具必须粘取自同一次真实运行的原始 stderr，连 `[Parsed_xxx_0 @ 000001]` 前缀一起粘，并在夹具注释里留采集命令与被测样本名；每条判定配一份已知违例样本，先跑红再修（本次即先加 `test_freezedetect_closes_the_format_ffmpeg_actually_prints` 取 RED，再改实现）。聚合处不得用 `default=0.0` 兜住空解析——解析不到就显式 WARN/SKIP 并写明原因，让「看不见」和「没问题」是两个读数。
+- 推广：本条是「尺子必须能看见被测变化」在量具自证层的实例，与 F133（零命中读数要写明扫描集合）、F114（比较先对齐口径）同族。同批两条同源发现（不另占号，待各自入册）：`alimiter` 只封样本峰值不封 true peak，AAC 编码后峰值会再冒，故 −1.0 dBTP 的家规要把母线余量留到 0.83 而非 0.85；H3 画面母带携带真实台词属 diegetic 音轨，ASR 读到「剧本里没有」的词不等于混音污染，先只读核母带再动混音参数。
+- 出处：order37 变更台账 v2026.12.15-4 ①–③；对照件 `09_logs/_delivery_qc/ep03_v4_house.md`（旧尺 PASS）与 `ep03_v6mix_house.md`（新尺 WARN），回归夹具 `tests/test_delivery_qc.py::test_freezedetect_closes_the_format_ffmpeg_actually_prints`。

@@ -103,7 +103,8 @@ PROFILES = {
 
 BLACK_RE = re.compile(r"black_start:\s*([\d.]+)\s+black_end:\s*([\d.]+)\s+black_duration:\s*([\d.]+)")
 FREEZE_START_RE = re.compile(r"freeze_start:\s*([\d.]+)")
-FREEZE_END_RE = re.compile(r"freeze_end:\s*([\d.]+)\s*\|\s*freeze_duration:\s*([\d.]+)")
+FREEZE_END_RE = re.compile(r"freeze_end:\s*([\d.]+)")
+FREEZE_DURATION_RE = re.compile(r"freeze_duration:\s*([\d.]+)")
 SILENCE_START_RE = re.compile(r"silence_start:\s*([\d.]+)")
 SILENCE_END_RE = re.compile(r"silence_end:\s*([\d.]+)\s*\|\s*silence_duration:\s*([\d.]+)")
 
@@ -185,12 +186,16 @@ def parse_freezedetect(stderr: str) -> list[dict]:
         if start:
             current = {"start": float(start.group(1)), "end": None, "duration": None}
             segments.append(current)
-            continue
+        duration = FREEZE_DURATION_RE.search(line)
+        if duration and current is not None:
+            current["duration"] = float(duration.group(1))
         end = FREEZE_END_RE.search(line)
-        if end and current is not None:
-            current["end"] = float(end.group(1))
-            current["duration"] = float(end.group(2))
-            current = None
+        if not end or current is None:
+            continue
+        current["end"] = float(end.group(1))
+        if current["duration"] is None:
+            current["duration"] = current["end"] - current["start"]
+        current = None
     return segments
 
 
@@ -306,6 +311,14 @@ def loudness_check(ffmpeg: str, path: Path, profile: dict) -> tuple[dict, dict]:
     return loudness, peak_check
 
 
+def freeze_check(segments: list[dict], max_seconds: float) -> tuple[str, float, str]:
+    longest = max((seg["duration"] for seg in segments if seg["duration"] is not None), default=0.0)
+    unfinalized = sum(1 for seg in segments if seg["duration"] is None)
+    if unfinalized:
+        return "WARN", longest, f"{unfinalized} freeze_start line(s) without a parsed duration"
+    return ("PASS" if longest <= max_seconds else "WARN"), longest, ""
+
+
 def segment_checks(ffmpeg: str, path: Path, has_audio: bool, duration: float | None, profile: dict) -> tuple[list[dict], dict]:
     filters = "blackdetect=d=0.15:pix_th=0.10,freezedetect=n=0.002:d=0.5"
     cmd = [ffmpeg, "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:v:0", "-vf", filters]
@@ -334,10 +347,10 @@ def segment_checks(ffmpeg: str, path: Path, has_audio: bool, duration: float | N
                         {"mid_max_s": profile["max_black_seconds"], "trailing_max_s": profile["max_trailing_black_seconds"]},
                         source=profile["source"]["black_freeze"]))
 
-    longest_freeze = max((seg["duration"] for seg in freeze if seg["duration"] is not None), default=0.0)
-    checks.append(check("freeze_frames", "PASS" if longest_freeze <= profile["max_freeze_seconds"] else "WARN",
+    status, longest_freeze, detail = freeze_check(freeze, profile["max_freeze_seconds"])
+    checks.append(check("freeze_frames", status,
                         {"segments": len(freeze), "longest_s": round(longest_freeze, 2)},
-                        {"max_s": profile["max_freeze_seconds"]}, source=profile["source"]["black_freeze"]))
+                        {"max_s": profile["max_freeze_seconds"]}, detail, source=profile["source"]["black_freeze"]))
 
     if has_audio:
         leading = next((seg["duration"] or 0.0 for seg in silence if seg["start"] <= 0.05), 0.0)

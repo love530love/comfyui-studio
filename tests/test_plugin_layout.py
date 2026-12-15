@@ -89,10 +89,13 @@ class LauncherTests(unittest.TestCase):
 class FailureModeLibraryTests(unittest.TestCase):
     """The library grows by append-only transfers, and the transfer is a hand-written doc edit with
     no test reading it, so a duplicated or skipped number ships silently. Asserted as an invariant
-    (not a count) so the next entry needs no edit here; the declared gap is the library's own
-    header line, which says a hole number may not be reused."""
+    (not a count) so the next contiguous entry needs no edit here; the declared gap is the library's
+    own header line, which says a hole number may not be reused. Claiming a number past a band that
+    another register holds is the one case that does need an edit — GAP is the reservation ledger,
+    so it is widened instead of squeezing the new law into a reserved number."""
 
-    GAP = {72}
+    GAP = {72} | set(range(136, 143))  # 136 reserved (包级 sha 含墙上时钟), 137-141 claimed by the
+    # 19th/20th introduction-evaluation batches, 142 a declared candidate — none transferred yet.
 
     def setUp(self):
         text = (SKILLS / "short-drama-pipeline" / "references" / "failure-modes.md").read_text(encoding="utf-8")
