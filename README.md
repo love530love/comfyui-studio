@@ -26,6 +26,16 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 接触表报「26 张」却是空表：临时产物在消费之前被作用域销毁（0.5.36）
+
+- 做了什么：修 `skills/short-drama-pipeline/scripts/check_continuity.py` 的 `build_video_sheet`——它在 `with tempfile.TemporaryDirectory(…)` 块内抽帧，却在**块外**才调 `make_sheet`。`with` 一退出，临时目录连帧一起删；`make_sheet` 打开每张 jpg 都抛 `FileNotFoundError`，被它的 `except Exception` 折成「画一行 `load failed` 标签继续」。一行缩进即修（消费调用移进产物的生命周期作用域）。库 135 → **136 条**（末条 **F144**），`test_check_continuity.py` 11 → 12 例，本机 venv `Ran 312 tests … OK`。
+- 🔴 这条律比 F143 更隐蔽，因为**报出来的数字本身没错**：`[sheet] … (26 张)` 来自 `items`（抽帧当时确实成功，`extract_frame` 返回了 True），「有画面」来自磁盘（已被删）——两个读数不同源，计数是真话、画面是假话，退出码取 `report.errors` 故仍是 0。真 ep03 的残件：1280×3642、66,224 B、灰度 mean 18.91 / std 10.74 与 `(18, 18, 18)` 背景同值，背景占 99.02%，红色画面像素 **0**；修复后同一条命令 3,682,836 B、mean 73.26、背景占 27.95%（字节数 55 倍）。同批关键帧表走真实项目路径、不经临时目录，3,801,539 B / mean 82.18 ⇒ shotlist 与视频文件都正常，坏的只是这条路径。
+- 断言换成读**内容**：新测试用纯红 `(255, 0, 0)` 小图冒充抽帧结果，断言输出里 `R>200 且 G<80 且 B<80` 的像素 > 1000。三道闸都对着它设计——标签是灰阶 `(220, 220, 220)`、失败标记是 `(255, 120, 120)`（G=120 不满足 `G<80`），都命中不了；夹具不走 ffmpeg，故 CI 无 ffmpeg 也能跑。RED 取了第二遍（把缩进改回去现场取，`AssertionError: 0 not greater than 1000`、`Ran 12 … failures=1`），改回后 `sha256sum -c` 逐字相同 ⇒ 证明这把尺能看见被测变化，而不是恰好变绿。
+- 为什么坏了 21 天没人发现（2026-11-26 提交 `eb052f3` 引入，不是回归）：三条同时缺席——`--video-sheet` 零测试覆盖；已有的 `test_contact_sheet_generated` 只断言 `is_file()`，看不见内容；项目真正的 G4 边界表由仓库外脚本生成（`04_video/ep03/G4_BOUNDARY_CONTACT.png`，mean 92.37、背景仅 6.73%），插件这个选项从未被当作证据用过。⇒ **一条从未被用作证据的代码路径，坏了不会有人知道**。
+- ⚠ 号段界这一轮**没有**动：`GAP = {72} ∪ 136..142` 原样保留，`test_only_the_declared_gap_is_missing` 在追加 F144 后直接绿——这是 0.5.35 那句「无需改只在尾号连续时成立」第一次朝正向兑现（尾号 F143 已在库、F144 紧邻追加）。打包侧同界照旧要动：`_pkg_studio_0536.py` 的 `assert "## F144" not in fm` 随号段移到 `## F145`，`EXPECT_ENTRIES` 135 → 136。
+- 解释器事实（本轮踩到，不另占号）：PATH 上的 `python` 是 Anaconda base，无 cv2 ⇒ `unittest discover` 报 `Ran 265 … errors=7`（6 条 cv2 相关用例 + 1 条 loader），看着像代码坏了；正确解释器是 ComfyUI 的 `.venv`（cv2 4.13.0）⇒ `Ran 312 … OK`。conda 的 py308–py314 逐个探过，**没有一个有 cv2**。栈帧里的 stdlib 路径不能当解释器归属的证据——venv 继承 base 的标准库，报错里的 `Lib\unittest\loader.py` 来自 base 而解释器是 venv。
+- 未随本轮交付：`test_contact_sheet_generated` 那条弱断言（只 `is_file()`）未升级，已写进 F144 的推广段作待办——关键帧表不经临时目录、无同类活缺陷，故本轮不动它；order37 侧 `ep03` 的 11 镜仍未渲染，`freeze_frames` 的 WARN 只能等真镜头；S5/S6/S7（合规叠层、剪映母版、发布登记）压在渲染窗后面——围栏实测 `free 23188 MiB < need 23000 + headroom 512`，占用者是用户自己的 llama-server / ChatGPT / msedge / ComfyUI，**不动用户的进程**。
+
 ## 交付闸的冻结检测是死律，先修尺子再给剧集发合格证（0.5.35）
 
 - 做了什么：修 `skills/short-drama-pipeline/scripts/delivery_qc.py` 的 `parse_freezedetect`——它按 `freeze_end: 6.0 | freeze_duration: 1.5` 的合并行匹配（那是 `silencedetect` 的格式），而 `freezedetect` 真实输出是每行一个键且 `freeze_duration` 先于 `freeze_end`。段永不闭合 ⇒ 每段 `duration` 恒 None ⇒ 聚合处 `max(..., default=0.0)` 把「一段都没解析到」读成「最长 0.0 s」，`freeze_frames` 在本机**不可能 FAIL**。同时把这条静默折叠显式化：新增 `freeze_check()`，只要见到 `freeze_start` 却没读到时长就 WARN 并写明条数，让「看不见」和「没问题」是两个读数。库 134 → **135 条**（末条 **F143**），测试 13 → 14 例。

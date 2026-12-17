@@ -1,3 +1,5 @@
+import contextlib
+import io
 import shutil
 import subprocess
 import sys
@@ -9,6 +11,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "skills" / "short-drama-pipeline" / "scripts" / "check_continuity.py"
+sys.path.insert(0, str(SCRIPT.parent))
+
+import check_continuity  # noqa: E402
 
 try:
     from PIL import Image
@@ -221,6 +226,37 @@ class CheckerTests(unittest.TestCase):
         result = self.run_checker(shotlist(shots), "--strict", "--sheet", str(sheet))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(sheet.is_file())
+
+    @unittest.skipIf(Image is None, "Pillow not installed")
+    def test_video_sheet_draws_the_frames_it_extracted(self):
+        video_dir = self.tmp / "04_video" / "ep02"
+        video_dir.mkdir(parents=True, exist_ok=True)
+        (video_dir / "ep02_s001_h3.mp4").write_bytes(b"")
+
+        def fake_extract(video, time_arg, out_path):
+            Image.new("RGB", (64, 64), (255, 0, 0)).save(out_path)
+            return True
+
+        original = check_continuity.extract_frame
+        check_continuity.extract_frame = fake_extract
+        try:
+            sheet = self.tmp / "09_logs" / "contact" / "ep02_video.png"
+            data = shotlist([shot("ep02_s001", 4.0, video=True)])
+            # make_sheet prints a Chinese count; a direct call inherits cp1252 stdout
+            with contextlib.redirect_stdout(io.StringIO()):
+                check_continuity.build_video_sheet(self.tmp, data, sheet, None)
+        finally:
+            check_continuity.extract_frame = original
+
+        self.assertTrue(sheet.is_file())
+        with Image.open(sheet) as image:
+            rgb = image.convert("RGB").tobytes()
+        red = sum(
+            1
+            for i in range(0, len(rgb), 3)
+            if rgb[i] > 200 and rgb[i + 1] < 80 and rgb[i + 2] < 80
+        )
+        self.assertGreater(red, 1000, "video boundary sheet drew labels but no frame pixels")
 
 
 if __name__ == "__main__":

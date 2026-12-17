@@ -429,7 +429,7 @@ def build_video_sheet(project: Path, shotlist: dict, out_path: Path, video_dir: 
                     items.append((first, f"{shot_id} first"))
                 if extract_frame(video, ["-sseof", "-0.08"], last):
                     items.append((last, f"{shot_id} last"))
-    make_sheet(items, out_path, f"EP{shotlist.get('episode')} video boundaries - G4 continuity")
+        make_sheet(items, out_path, f"EP{shotlist.get('episode')} video boundaries - G4 continuity")
 
 
 def main() -> int:
