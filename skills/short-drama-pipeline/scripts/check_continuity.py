@@ -188,13 +188,6 @@ class Checker:
                     self.report.error(where, message)
                 else:
                     self.report.warn(where, message)
-            for term in as_list(contract.get("negative_required")):
-                if not contains(negative, term):
-                    message = f"negative 缺少必填词 {term!r}"
-                    if strict_prompt:
-                        self.report.error(where, message)
-                    else:
-                        self.report.warn(where, message)
             for term in as_list(contract.get("forbidden_positive")):
                 if contains_positive(prompt, term):
                     self.report.error(where, f"prompt 出现禁用词 {term!r}")

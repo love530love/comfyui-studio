@@ -171,6 +171,30 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("禁用词", result.stdout)
 
+    def test_negative_required_is_no_longer_enforced(self):
+        # MiniMaxH3ImageToVideo has no negative input, so a word required in
+        # `negative` could never be checked against anything the model receives.
+        self.write_contracts({
+            "characters": {"hero": {"anchor": "hero anchor", "negative_required": ["changed outfit"]}},
+            "props": {},
+        })
+        shots = [shot("ep02_s001", 2.0, negative="", transition={"type": "open"})]
+        result = self.run_checker(shotlist(shots), "--strict")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_forbidden_positive_fires_without_negative_required(self):
+        # The terms migrated out of `negative_required` must keep erroring here.
+        self.write_contracts({
+            "characters": {"hero": {"anchor": "hero anchor", "forbidden_positive": ["changed outfit"]}},
+            "props": {},
+        })
+        shots = [
+            shot("ep02_s001", 2.0, prompt="hero anchor; she changed outfit", negative="", transition={"type": "open"}),
+        ]
+        result = self.run_checker(shotlist(shots), "--strict")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("changed outfit", result.stdout)
+
     def test_negated_forbidden_term_passes(self):
         shots = [
             shot(

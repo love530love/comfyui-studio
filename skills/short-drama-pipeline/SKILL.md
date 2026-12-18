@@ -82,7 +82,7 @@ description: 漫剧/短剧集从创意到成片的文件化流水线：导演组
 2. **每镜写状态**：`state` 按角色分组，未写变量继承 `scenes[].state_defaults`；合法取值在 `contracts.yaml`。
 3. **变化必须被看见**：`cut`/`chain`/`insert` 不允许状态变化；摘头盔、换手、换装、添伤必须用 `state_change` 镜，跨时间/地点用 `time_jump`，并写 `transition.motivated_by`。
 4. **不越轴**：同场 `axis_side` 固定 A 或 B；翻转必须配中性镜或新场。同场运动方向不得无故反转。
-5. **Prompt 锁**：角色锚点逐字复制进 `prompt`，负面必填词逐字进 `negative`；`present` 道具必须有道具锚点。
+5. **Prompt 锁**：角色锚点逐字复制进 `prompt`，`contracts.yaml` 的 `forbidden_positive` 不得正向出现在 `prompt`；`present` 道具必须有道具锚点。
 6. **三道图检**：G3 关键帧接触表、G4 视频首尾帧边界表、G5 成片切点对账；机检脚本只负责契约与拼图，签字仍由人做。G3 签字时逐镜产出**动态风险卡** `g4_watch`（复合件位置、握持关系、台面/背景陈设、道具颜色），G4 判读先核对风险项——静态合格的复合件常在动态暴露。
 7. **状态类验收项要取证**：验收句里含操作状态（折/锁/转/拉开/盖住/拧…）的镜头，G3 判定行必须给出**落盘裁图路径**，不接受把验收项抄一遍当理由；由 `g3_state_gate.py` 机检。
 8. **G4 投入顺序按锚点镜排**：一集最难最贵的那镜（高潮/反转镜）先渲先判，锚点 id 登记在 `G4_QC.md` 首行；它耗尽 take 预算仍 FAIL，铺垫镜就不必先花钱。锚点过了再抽它的首帧，前一镜用该帧作 `pictures[].role: end_frame` 走 FL2V/FL2VA **反向**接上（见 `references/continuity-control.md` 五-8/9）。此条的**先后顺序**暂无脚本兜底，靠 G4 签字时核对首行；该镜有没有判读记录、PASS 有没有落盘证据，由 `g4_verdict_gate.py` 机检。
@@ -379,7 +379,7 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 - [ ] ep02 起 `check_continuity.py` 0 error；warning 逐条有处置记录
 - [ ] 状态变化（摘盔/换手/换装/添伤）均有 `state_change` 或 `time_jump` 镜，且写 `motivated_by`
 - [ ] 同场 `axis_side` 未无故翻转；运动/视线方向连续
-- [ ] 角色锚点、负面必填词、道具锚点与 `contracts.yaml` 逐字一致
+- [ ] 角色锚点、道具锚点与 `contracts.yaml` 逐字一致；`forbidden_positive` 词未正向出现在 `prompt`
 - [ ] G3 关键帧接触表、G4 首尾帧边界表已签字；G4 的 verdict JSON 正文点名了交付 take（不是关键帧裁图），否则该镜以 `G4_QC.md` 小节为准（F37）
 - [ ] `g3_state_gate.py` 退出码 0：状态类验收镜的判定行都带可解析的落盘裁图路径
 - [ ] `g4_verdict_gate.py` 退出码 0：每一镜的最新 take 判 PASS，且 PASS 的结论都能解析到落盘证据

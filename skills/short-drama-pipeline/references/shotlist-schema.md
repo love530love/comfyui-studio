@@ -64,7 +64,7 @@ scenes:
 8. ep02 起：每个角色/道具的 `state` 值必须在 `contracts.yaml` 的合法取值内。
 9. ep02 起：`cut`/`chain`/`insert` 只允许状态不变；状态变化必须用 `state_change` 或 `time_jump`，并写 `motivated_by`。
 10. ep02 起：同场 `axis_side` 翻转必须配中性镜或 `motivated_by`；`chain` 必须同侧。
-11. ep02 起：`characters` 里的角色锚点必须逐字出现在 `prompt`；负面必填词必须出现在 `negative`。
+11. ep02 起：`characters` 里的角色锚点必须逐字出现在 `prompt`；`forbidden_positive` 里的词不得正向出现在 `prompt`（`no visor` 一类否定式不算命中）。
 12. `props` 为 `present` 的道具锚点必须出现在 `prompt`，且负面词不得出现在 `prompt`。
 
 一键机检（读 `contracts.yaml`，可选出接触表）：
@@ -126,15 +126,14 @@ scenes:
 
 ### 状态与道具契约
 
-`01_series/continuity/contracts.yaml` 存角色锚点、负面词、合法状态值、道具锚点：
+`01_series/continuity/contracts.yaml` 存角色锚点、正向禁用词、合法状态值、道具锚点：
 
 ```yaml
 version: 1
 characters:
   chenmo:
     anchor: "<从 02_characters/chenmo.md 逐字复制>"
-    negative_required: ["changed outfit", "missing scar", "full-face helmet"]
-    forbidden_positive: ["full-face helmet", "visor", "chin bar", "blood"]
+    forbidden_positive: ["changed outfit", "full-face helmet", "visor", "chin bar", "blood"]
     states:
       helmet: [worn_open_face, off_right_hand, off_left_hand, on_bike, none]
       held_left: [none, phone, cup, bag, receipt]
@@ -147,6 +146,8 @@ props:
     anchor: "500ml clear sealed cup with dome lid and straw"
     forbidden: ["can", "bottle", "logo", "brand"]
 ```
+
+`negative_required` 已废除（2026-12-18）：`MiniMaxH3ImageToVideo` 没有 negative 入口，写进 `negative` 的词到不了模型，所以角色禁词一律走 `forbidden_positive` 查 `prompt` 正向命中。`negative` 字段本身保留，`required_phrases` 仍读它。
 
 ## 与视频技能的对接
 

@@ -22,7 +22,6 @@ CONTRACTS = {
     "characters": {
         "hero": {
             "anchor": "hero anchor",
-            "negative_required": [],
             "forbidden_positive": [],
             "states": {"held_right": ["none", "bag"]},
         }
