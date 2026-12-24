@@ -27,6 +27,23 @@ ASPECT_DRIFT_WARN = 0.02
 EXPORT_DURATION_WARN = 0.01
 EXPORT_DURATION_BLOCK = 0.05
 
+BASIS_LINES = [
+    "## 口径",
+    "",
+    "| 数字 | 怎么量出来的 |",
+    "|---|---|",
+    "| 分镜合计 | shotlist `duration` 求和，是**声明值**，不是任何探针实测 |",
+    "| 关键帧尺寸 / SHA256 | 直接读 canonical 原图（非接触表瓦片、非缩略图）；哈希是整文件 SHA256 |",
+    "| 视频 fps / 尺寸 | ffprobe `stream=r_frame_rate`（基帧率，不是 avg_frame_rate） |",
+    "| 视频时长 | ffprobe `format.duration`，容器时长 |",
+    "| 视频帧数 | ffprobe `nb_frames`；该字段缺失时按 时长 × fps 换算，换算值不是实测计数 |",
+    "| 字节数 | 文件在盘上的实际大小（未压容器，不含按需分块） |",
+    "| 画幅 | width/height 比值取众数，保留 3 位 |",
+    "| 成片时长偏差 | 绝对偏差 ÷ 分镜合计，**分母是声明值**；target 为 0 时按 0 处理，会静默放行 |",
+    "",
+    "凡引用渲染器计数须同时写「实例化面数/帧」与唯一几何量，二者可差一个数量级（X 批 48 实测 5.3M 对 70 万）。",
+]
+
 
 def norm_label(value) -> str:
     return f"ep{int(value):02d}"
@@ -259,6 +276,8 @@ def render_markdown(ledger: dict) -> str:
         contract_cell = f"{len(ep['errors'])}/{len(ep['warnings'])}" if ep["strict"] else "跳过(legacy)"
         lines.append(f"| {ep['label']} | {len(ep['shots'])} | {ep['duration_sum']}s | "
                      f"{ep['block']} | {ep['warn']} | {contract_cell} |")
+    lines.append("")
+    lines.extend(BASIS_LINES)
     lines.append("")
     cross = ledger["cross_episode"]
     lines.append(f"全系列画幅：{cross['series_aspect']}；视频 fps：{cross['series_fps']}")

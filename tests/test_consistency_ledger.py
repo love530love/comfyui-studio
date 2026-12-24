@@ -106,6 +106,26 @@ class LedgerTest(unittest.TestCase):
         self.assertIn("跨集一致性台账", md)
         self.assertEqual(ledger["errors"], [])
 
+    @unittest.skipUnless(Image, "需要 Pillow")
+    def test_ledger_states_the_basis_of_every_number(self):
+        write_keyframe(self.tmp / "kf" / "s1.png")
+        write_keyframe(self.tmp / "kf" / "s2.png")
+        write_episode(self.tmp, 1, [shot("e1_s1", 3.0, "kf/s1.png")])
+        write_episode(self.tmp, 2, [shot("e2_s1", 4.0, "kf/s2.png", strict=True)])
+        self.run_ledger()
+        md = (self.tmp / "out" / "ledger.md").read_text(encoding="utf-8")
+        basis = md.split("## 口径", 1)
+        self.assertEqual(len(basis), 2, md)
+        block = basis[1]
+        self.assertIn("声明值", block, "分镜合计 comes from the shotlist, not from a probe")
+        self.assertIn("ffprobe", block, "fps/frames/duration are stream facts")
+        self.assertIn("SHA256", block)
+        self.assertIn("原图", block, "keyframe size means the canonical file, not a contact-sheet tile")
+        self.assertIn("换算", block, "frames falls back to duration*fps when nb_frames is absent")
+        self.assertIn("分母", block, "the export deviation is relative to the declared sum")
+        self.assertLess(md.index("| 集 | 镜头数"), md.index("## 口径"),
+                        "the basis comes after the numbers it explains and before the findings")
+
     @unittest.skipUnless(Image and FFMPEG, "需要 Pillow 与 ffmpeg")
     def test_short_video_blocks(self):
         write_keyframe(self.tmp / "kf" / "s1.png")
