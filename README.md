@@ -26,6 +26,15 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## G5 拼装与混音进包：端到端空跑抓到两条只在真跑时现形的 bug（0.5.39）
+
+- 做了什么：把复盘 R00 §4-17 与 ep03–ep05 盘点点名的最贵阻断落成包内工具——剪辑/混音代码此前只活在 `order37/09_logs/`（ep04 未混音、ep05 零音轨，而这两步每个集都要重做）。新增 `skills/short-drama-pipeline/scripts/g5_build_cut.py`（时间线→逐镜切片→拼接→字幕与首尾淡变母版）与 `g5_mix.py`（H3 原生音床 + TTS 对白 + 环境声，side-chain 闪避后 mux）。两者把路径全部参数化、ffmpeg 建图函数保持纯函数、支持 `--dry-run`、默认拒绝覆盖已有产物；`SKILL.md` 补「成片拼装与混音（G5 本体）」一节。
+- 🔴 提升的价值不在搬文件，在于搬过来才能单测。新测试 `tests/test_g5_assembly.py`（25 例）里那条端到端 `--dry-run` 立刻抓到两条纯函数测试永远抓不到的 bug：① `args.voice_fx = {}` 先把 CLI 字符串覆盖掉、下一行又对它 `.split()` ⇒ 任何一次真运行都是 `AttributeError`；② 台词行取窗口用 `s.get("id", s["shot"])`，Python 会**提前求值默认值**，所以只带 `id` 的行直接 `KeyError: 'shot'`。盘上核过形状：ep01/ep02/ep04 的行只有 `shot`，ep03 因把一镜拆成 `s009a`/`s009b` 而两个键都有——旧脚本在真数据上恰好没炸，形状一变就炸。
+- ② 的修法把口径写清：行键优先 `id`、回落 `shot`（`line_windows()`），且只在行确实有字幕窗口时做 trim/tempo-fit，没有窗口就按镜号起播，不再靠" manifest 恰好都带 id"这种巧合。
+- 默认值全部带实测出处并留在脚本头部，改数必须同时改依据：`MASTER_LIMIT 0.89`（alimiter 只封顶样点不封顶真峰，AAC 会再过冲；b43 在 ep01 v3 量到 TP −0.61 dBFS 对房内 −1.0 线）、闪避默认（b45/b46：交付窗口实测人声比环境声低 3–5 dB）、`VOICE_TILT`（b54：s009 窗在 2–8 kHz 辅音带比闪避前环境声低 15 dB）、`NATIVE_HP`（b42：ep03 13 个视频镜有 9 个 HF 掉 ≥16 dB，最深 −42.9）。bt709 三标签只经 `-x264-params` 写入——输出侧给 `-colorspace` 会让 swscale 静默做 601→709 转换（ep03 v5/v6：167 帧、99.4% 像素改变、最大差 26/255）。
+- 测试先行：`tests/test_g5_assembly.py` 先 RED（`ModuleNotFoundError: g5_build_cut`），再逐条转绿；本机 venv 全量 `Ran 340 tests … OK`（本轮新增的 25 例含在内，其余 315 例是既有账，未动）。`test_plugin_layout.py` 11 例同绿（含对 `scripts/*.py` 的机器路径扫描）。
+- ⚠ 未随本轮交付：两件工具**只跑到 `--dry-run`**，还没在真集上产出过成片——真跑要在渲染机空档花 ffmpeg 时间，留到下一集开工时验收；`09_logs/` 里的 `mix_v2.py`/`build_cut.py` 原样保留（历史产线依据，不删不改）；F 号段本轮未追加（②在真数据上未实际咬人，属形状脆弱而非产线事故），库仍 136 条 / 末条 F144、`GAP` 仍 `{72} ∪ 136..142`、打包尾界仍 `## F145`。零新依赖、零装包、零付费调用、零模型下载。
+
 ## 台账自己把口径印出来，许可理由写进版本控制（0.5.38）
 
 - 做了什么：X 批 48（akella `codevember-2026` day-24）可迁物 3 与 6 落进包。① `consistency_ledger.py` 的 `render_markdown` 在集级表之后固定落一个 `## 口径` 小节（`BASIS_LINES`，9 行表 + 一句渲染器计数提醒），把「分镜合计是声明值、时长是 ffprobe `format.duration`、帧数缺 `nb_frames` 时是换算值、字节数是未压容器、画幅是三位比值、成片偏差的分母是声明合计」写进产物本身——台账读者不再需要回来翻脚本。② `references/delivery-qc.md` 新增「口径」表：像素差 / 体积 / 渲染计数 / 时长 / 响度与真峰 / 阈值六类各自的必带基准与反例。③ `SKILL.md` 验收清单加一条：G3/G4 判定行里的裸数字按未签字处理。④ `SKILL.md`「第三方技能包引入红线」加两条：许可处置理由写进承载排除动作的 `.gitignore`/requirements 注释或台账条目（不写聊天与 issue），以及许可漂移要查「何时补」而不是只查现头。⑤ `comfyui-upgrade/references/iron-rules.md` §三加第 7 条：依赖审计表带许可列，**含传递依赖**，且「整仓许可」不得覆盖「逐部件许可」。

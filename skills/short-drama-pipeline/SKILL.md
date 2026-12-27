@@ -304,6 +304,25 @@ H3 在用当前景别拍不清一个动作时，不会改措辞，会**切镜**�
 
 生成画面一律不写可读文字（标签、号码、屏幕通知、UI），全部走 `text` 后期合成；近似侧对、无法稳定贴四边形的屏幕必须改构图或重拍，不得硬合。
 
+## 成片拼装与混音（G5 本体）
+
+时间线到成片的两步工具，从 `order37/09_logs/` 的逐集脚本提升而来（复盘 R00 §4-17：旧脚本在 import 期读时间线、写死单集路径，别的集跑不了也没法单测）。`g5_build_cut.py` 做「逐镜切片 → 拼接 → 字幕与首尾淡变母版（无声）」，`g5_mix.py` 做「H3 原生音床 + TTS 对白 + 环境声，side-chain 闪避后 mux 到母版」。默认值都是量出来的房内值，不是拍的。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/g5_build_cut.py \
+  --project <project_root> --timeline <project_root>/09_logs/epNN_timeline.json \
+  --output epNN_video_v1.mp4 --dry-run
+```
+
+- `--dry-run` 只打印 ffmpeg 命令、一个字节都不写；真跑前先彩排，核对镜数、叠层窗口与取值。
+- 退出码：2 = 输入或工具问题（此时尚未写任何文件），1 = ffmpeg 自己失败。母版已存在默认拒绝覆盖，覆盖要显式 `--force`。
+- 运镜词不在 `MOTION` 表内会直接报错，不会静默当固定镜处理。
+- bt709 三标签只经 `-x264-params` 写入：在输出侧给 `-colorspace` 会让 swscale 静默做 bt601→bt709 矩阵转换（ep03 v5/v6 实测：167 帧、99.4% 像素改变、最大差 26/255）。
+- 混音侧 `--native-duck s005:-3.5` 逐镜给闪避量，`--voice-fx` 逐行给 EQ：**镜头之间用 `;` 分隔**，滤镜链里的 `,` 才保留（`s009:highpass=f=120,treble=g=4;s011:treble=g=3`）。
+- 台词行的键：时间线把一镜拆成 `s009a`/`s009b` 时用行 `id`，只有 `shot` 的集用镜号；两条路都在盘上跑过（ep03 与前几集）。
+- 限幅天花板 0.89、闪避默认值、`VOICE_TILT`、`NATIVE_HP` 的来历写在 `g5_mix.py` 头部；改数值必须同时改那段实测依据。
+- 契约由 `tests/test_g5_assembly.py` 锁住（纯函数建图 + 两条端到端 `--dry-run`）。
+
 ## 交付 QC 与母版派生（G5 后强制）
 
 成片导出后先过 `delivery_qc.py`，再决定是否用 `delivery_master.py` 生成平台派生件。QC 只读主片，报告写 `09_logs/_delivery_qc/`；派生件写 `07_exports/delivery/`，视频流原样拷贝、只做音频归一与容器标签。
