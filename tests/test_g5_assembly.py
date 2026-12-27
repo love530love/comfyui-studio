@@ -9,6 +9,7 @@ argument, and refuse to overwrite a master unless told to. These tests are the c
 import contextlib
 import io
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -232,6 +233,36 @@ class DryRunTests(unittest.TestCase):
             g5_mix.require_tools(path=empty.get("PATH", ""))
         self.assertEqual(ctx.exception.code, 2)
         self.assertIn("ffmpeg", buf.getvalue())
+
+
+class VoiceHeadroomTests(unittest.TestCase):
+    """ep03 forensics (order37 ledger v2026.12.27-9): the voice bus was lifted ~10 dB ahead of
+    `alimiter=limit=0.95`, which pinned all eight delivered dialogue windows at -0.4 dBFS. The mix
+    finished green and the loss only showed up twelve days later, so the ceiling has to be reported
+    where it is hit."""
+
+    def test_ceiling_is_the_db_equivalent_of_the_bus_limiter(self):
+        self.assertAlmostEqual(g5_mix.BUS_CEILING_DBFS, 20 * math.log10(0.95), places=3)
+        self.assertIn(f"alimiter=limit={g5_mix.BUS_LIMIT}", g5_mix.bus_graph(["x"], ["[a]"], 40.0))
+
+    def test_windows_pinned_at_the_ceiling_are_all_flagged(self):
+        peaks = {f"s{i:03d}": -0.4 for i in range(8)}
+        pinned, margin = g5_mix.headroom_census(peaks)
+        self.assertEqual(len(pinned), 8)
+        self.assertAlmostEqual(margin, 0.0, delta=0.1)
+
+    def test_a_bus_with_headroom_flags_nothing_and_reports_the_smallest_margin(self):
+        peaks = {"s001": -11.2, "s002": -6.8, "s003": -5.1}
+        pinned, margin = g5_mix.headroom_census(peaks)
+        self.assertEqual(pinned, [])
+        self.assertAlmostEqual(margin, 4.65, delta=0.05)
+
+    def test_tolerance_catches_a_peak_a_hair_under_the_ceiling(self):
+        self.assertEqual(g5_mix.headroom_census({"s001": -0.6})[0], ["s001"])
+        self.assertEqual(g5_mix.headroom_census({"s001": -1.5})[0], [])
+
+    def test_no_lines_gives_no_verdict_instead_of_dividing_nothing(self):
+        self.assertEqual(g5_mix.headroom_census({}), ([], None))
 
 
 if __name__ == "__main__":

@@ -26,6 +26,14 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 对白撞限幅在混音当场点名（0.5.40）
+
+- 起因是 order37 台账 v2026.12.27-9 的法证结案：ep03 交付的 voice stem 在 `alimiter=limit=0.95` 之前被统一抬了约 +10 dB，八条台窗户口的采样峰**全是 −0.4 dBFS**（限幅顶），而整片真峰仍在房内 −2.0 dBTP 线内——当时那一步没有任何输出说过这件事，十二天后才由 `_b62_bus_recon.py` 反推出来。混音是唯一看见它的时刻，所以普查落进 `g5_mix.py`。
+- 做了什么：`BUS_LIMIT 0.95` 与 `BUS_CEILING_DBFS`（−0.446 dBFS）成为建图与判读的同源常量（原来 `alimiter=limit=0.95` 只写在 `bus_graph()` 字面量里）；新增纯函数 `headroom_census(peaks, ceiling, tol=0.2)` 与按窗口量峰的 `window_peaks()`；`build_voice()` 真跑后逐行量台词窗口并打印 `voice headroom: …`，贴顶就点名，`--dry-run` 一个字节也不多测。
+- 测试先行，且尺子先错在自己手里：`tests/test_g5_assembly.py` +5 例首跑 `Ran 345 tests … FAILED (failures=1)`——我把「余量」写成 `min(peaks) − ceiling`（得 −10.75 dB），期望是 `ceiling − max(peaks)`（+4.65 dB）。断言先于实现落盘才能抓住这种符号错；改完 `Ran 345 tests … OK`。
+- 两条分支都在真件上核过：对盘上 `ep03_voice.wav` 的八个 b60 窗口跑新函数 → `pinned 8/8 margin −0.05`（与法证结论逐字一致）；合成端到端混音带 `--voice-tilt volume=14dB` → `voice headroom: 2/2 lines sit on the bus limiter ceiling (-0.4 dBFS): s001, s002`，不带 tilt → `smallest window margin 8.7 dB over 2 lines`。
+- 文档侧：`SKILL.md` G5 一节加了这句普查怎么读、以及「`--voice-tilt` 每加一分这句就更可能变红，别绕过它」；`references/delivery-qc.md` 写明整片真峰对白总线是瞎的、普查属混音判据而非交付闸项。
+
 ## G5 拼装与混音进包：端到端空跑抓到两条只在真跑时现形的 bug（0.5.39）
 
 - 做了什么：把复盘 R00 §4-17 与 ep03–ep05 盘点点名的最贵阻断落成包内工具——剪辑/混音代码此前只活在 `order37/09_logs/`（ep04 未混音、ep05 零音轨，而这两步每个集都要重做）。新增 `skills/short-drama-pipeline/scripts/g5_build_cut.py`（时间线→逐镜切片→拼接→字幕与首尾淡变母版）与 `g5_mix.py`（H3 原生音床 + TTS 对白 + 环境声，side-chain 闪避后 mux）。两者把路径全部参数化、ffmpeg 建图函数保持纯函数、支持 `--dry-run`、默认拒绝覆盖已有产物；`SKILL.md` 补「成片拼装与混音（G5 本体）」一节。

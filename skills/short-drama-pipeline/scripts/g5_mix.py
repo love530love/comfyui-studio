@@ -18,6 +18,7 @@ Exit codes: 2 = bad input or missing tool, 1 = ffmpeg failed.
 import argparse
 import array
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ from pathlib import Path
 
 NATIVE_PEAK = -8.0
 VOICE_PEAK_DEFAULT = -5.0
+BUS_LIMIT = 0.95
+BUS_CEILING_DBFS = 20 * math.log10(BUS_LIMIT)
 SR = 48000
 
 
@@ -49,6 +52,32 @@ def max_volume(path):
     if not m:
         die(f"no max_volume measured for {path}")
     return float(m.group(1))
+
+
+def window_peaks(path, windows):
+    """Sample peak (dBFS) of each {label: (start, end)} window of one rendered file."""
+    peaks = {}
+    for label, (start, end) in windows.items():
+        out = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af",
+             f"atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS,volumedetect",
+             "-f", "null", "-"], capture_output=True, text=True).stderr
+        m = re.search(r"max_volume:\s*(-?\d+(?:\.\d+)?) dB", out)
+        if m:
+            peaks[label] = float(m.group(1))
+    return peaks
+
+
+def headroom_census(peaks, ceiling=BUS_CEILING_DBFS, tol=0.2):
+    """(labels whose window sits on the bus limiter ceiling, smallest margin in dB).
+
+    An alimiter clamps samples, so any lift ahead of it makes every window report the same ceiling:
+    that is zero peak headroom and audible squashing, not a mix that merely came out hot.
+    """
+    if not peaks:
+        return [], None
+    return (sorted(k for k, v in peaks.items() if v >= ceiling - tol),
+            ceiling - max(peaks.values()))
 
 
 def wav_duration(path):
@@ -122,7 +151,7 @@ def voice_chain(index, start, gain, fx=""):
 def bus_graph(chains, tags, total, tilt=""):
     t = f",{tilt}" if tilt else ""
     return (";".join(chains) + ";" + "".join(tags)
-            + f"amix=inputs={len(tags)}:normalize=0{t},alimiter=limit=0.95:level=disabled,"
+            + f"amix=inputs={len(tags)}:normalize=0{t},alimiter=limit={BUS_LIMIT}:level=disabled,"
             + f"apad=whole_dur={total}[mix]")
 
 
@@ -178,7 +207,7 @@ def build_native(tl, args, dry_run):
 def build_voice(tl, tts, args, dry_run):
     starts = {s["id"]: s["start"] for s in tl["shots"]}
     sub_starts, sub_ends = line_windows(tl)
-    inputs, chains, tags, n = [], [], [], 0
+    inputs, chains, tags, n, placed = [], [], [], 0, {}
     for sid, line in tts.items():
         if sid not in sub_starts and sid not in starts:
             continue
@@ -191,6 +220,8 @@ def build_voice(tl, tts, args, dry_run):
         gain = voice_gain(peak, measure(src, dry_run))
         start = line.get("place", (sub_starts[sid] if sid in sub_starts else starts[sid]) + 0.10)
         fx = line.get("voice_fx", args.voice_fx.get(sid, ""))
+        if not dry_run:
+            placed[sid] = (start, start + wav_duration(src))
         inputs += ["-i", str(src)]
         chains.append(voice_chain(n, start, gain, fx))
         tags.append(f"[v{n}]")
@@ -201,6 +232,14 @@ def build_voice(tl, tts, args, dry_run):
          bus_graph(chains, tags, args.total, args.voice_tilt), "-map", "[mix]",
          "-c:a", "pcm_s16le", "-ar", str(SR), str(out)], dry_run=dry_run)
     print(f"voice {out} {n} lines")
+    if not dry_run:
+        pinned, margin = headroom_census(window_peaks(out, placed))
+        if pinned:
+            print(f"voice headroom: {len(pinned)}/{n} lines sit on the bus limiter ceiling "
+                  f"({BUS_CEILING_DBFS:.1f} dBFS): {', '.join(pinned[:8])}"
+                  + (" ..." if len(pinned) > 8 else ""))
+        elif margin is not None:
+            print(f"voice headroom: smallest window margin {margin:.1f} dB over {n} lines")
     return out
 
 
