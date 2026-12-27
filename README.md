@@ -33,6 +33,7 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行，且尺子先错在自己手里：`tests/test_g5_assembly.py` +5 例首跑 `Ran 345 tests … FAILED (failures=1)`——我把「余量」写成 `min(peaks) − ceiling`（得 −10.75 dB），期望是 `ceiling − max(peaks)`（+4.65 dB）。断言先于实现落盘才能抓住这种符号错；改完 `Ran 345 tests … OK`。
 - 两条分支都在真件上核过：对盘上 `ep03_voice.wav` 的八个 b60 窗口跑新函数 → `pinned 8/8 margin −0.05`（与法证结论逐字一致）；合成端到端混音带 `--voice-tilt volume=14dB` → `voice headroom: 2/2 lines sit on the bus limiter ceiling (-0.4 dBFS): s001, s002`，不带 tilt → `smallest window margin 8.7 dB over 2 lines`。
 - 文档侧：`SKILL.md` G5 一节加了这句普查怎么读、以及「`--voice-tilt` 每加一分这句就更可能变红，别绕过它」；`references/delivery-qc.md` 写明整片真峰对白总线是瞎的、普查属混音判据而非交付闸项。
+- 号段：入册 **F146**，失败模式库 136 → **137 条**（末条 F146）。`F145` 是 order37 台账 v2026.12.24 §6 预留的 GPU 看守三条合成件（「闸门 GO ≠ 渲染存活」+「RAM 跨进程代理显存」+「杀掉会自动重生的进程不是释放手段」），**刻意跳过不占**——照 0.5.35 那句「宁可显式登记别人的预留，也不把新律挤进已有主的号」，`FailureModeLibraryTests.GAP` 由 `{72} ∪ 136..142` 扩为再并 `{145}`，并在注释里写明主人与出处；这是 GAP 作为预留台账的正常用法，不是尾号连续承诺失效。打包尾界随号段移到 `## F147`，`EXPECT_ENTRIES` 仍 55（只改既有文件，无新文件）。
 
 ## G5 拼装与混音进包：端到端空跑抓到两条只在真跑时现形的 bug（0.5.39）
 

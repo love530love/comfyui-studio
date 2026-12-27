@@ -94,8 +94,11 @@ class FailureModeLibraryTests(unittest.TestCase):
     another register holds is the one case that does need an edit — GAP is the reservation ledger,
     so it is widened instead of squeezing the new law into a reserved number."""
 
-    GAP = {72} | set(range(136, 143))  # 136 reserved (包级 sha 含墙上时钟), 137-141 claimed by the
-    # 19th/20th introduction-evaluation batches, 142 a declared candidate — none transferred yet.
+    GAP = {72} | set(range(136, 143)) | {145}  # 136 reserved (包级 sha 含墙上时钟), 137-141 claimed
+    # by the 19th/20th introduction-evaluation batches, 142 a declared candidate — none transferred
+    # yet. 145 is the GPU-watchdog three-in-one candidate that order37 ledger v2026.12.24 §6 earmarked
+    # (「闸门 GO ≠ 渲染存活」+「RAM 跨进程代理显存」+「杀掉会自动重生的进程不是释放手段」), so the
+    # headroom law took 146 instead of squeezing into a number that already has an owner.
 
     def setUp(self):
         text = (SKILLS / "short-drama-pipeline" / "references" / "failure-modes.md").read_text(encoding="utf-8")
