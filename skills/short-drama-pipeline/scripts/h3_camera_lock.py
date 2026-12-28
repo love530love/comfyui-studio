@@ -113,6 +113,25 @@ def parse_row(row: str) -> dict:
     return {kv.split("=")[0]: kv.split("=")[1] for kv in row.split()}
 
 
+def probes_of(rows: list[tuple[int, str, int]], anchor: dict | None = None) -> list[dict]:
+    """Per-frame numbers as data, not as the display string.
+
+    drift_budget can only bind a tolerance to a field it can read; `orb[].row` kept the affine in text,
+    so every camera variable settled UNMEASURED even on shots the tool had judged locked.
+    """
+    fits = [(i, r, c) for i, r, c in rows if r.startswith("scale=")]
+    src = fits or [(i, r, 0) for i, r in (anchor or {}).get("rows") or []]
+    probes = []
+    for i, r, c in src:
+        d = parse_row(r)
+        probe = {"frame": i, "matches": c}
+        for field, name in (("scale", "scale"), ("dx", "dx"), ("dy", "dy"), ("rot", "rot_deg")):
+            if field in d:
+                probe[name] = float(d[field].replace("deg", ""))
+        probes.append(probe)
+    return probes
+
+
 def low_texture(rows: list[tuple[int, str, int]], threshold: int) -> bool:
     """Any frame that failed to produce an affine fit, or whose best fit used too few matches, makes the
     ORB numbers meaningless. Trusting them reported the accepted, blank-paper s012 as not locked."""
@@ -329,11 +348,18 @@ def main() -> int:
         reports.append({"shot": name, "video": video, "frames": total, "used": [idxs[0], end],
                         "reference": idxs[0], "low_texture": low, "decoded": len(fr), "sampled": len(idxs),
                         "orb": [{"frame": i, "row": r, "matches": c} for i, r, c in rows],
+                        "probes": probes_of(rows, anchor),
                         "anchor": anchor, "moved": moved, "unmeasured": unmeasured, "verdict": verdict})
         emit(f"  -> {verdict}")
     emit(f"\nshots={len(jobs)} not_locked={bad} unmeasured={unverified}")
     if args.json:
-        Path(args.json).write_text(json.dumps({"fps": args.fps, "shots": reports},
+        Path(args.json).write_text(json.dumps({"fps": args.fps, "shots": reports,
+                                              "tolerances": {"max_scale_dev": args.max_scale_dev,
+                                                             "max_rot_dev": args.max_rot_dev,
+                                                             "max_shift_x": args.max_shift_x,
+                                                             "max_shift_y": args.max_shift_y,
+                                                             "low_matches": args.low_matches,
+                                                             "anchor_shift": args.anchor_shift}},
                                               ensure_ascii=False, indent=2), encoding="utf-8")
     return 1 if bad or unverified else 0
 

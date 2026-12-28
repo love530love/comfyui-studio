@@ -125,7 +125,7 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
 
 ## 漂移预算对账（F147）
 
-各闸只回答「有没有证据」，不回答「容差是多少、当时用没用这一版」——容差写在分镜表的自由文本 `acceptance:` 里，阈值写在尺子的 CLI 默认值里，中间没有件。`drift_budget.py` 只做绑定与结算，不新造尺：读每镜的 `budget:` 块 + 各闸已有 `--json` 报告，按镜对账。`budget:` 每变量写 `{ruler, tol, pinned, take}`，`max_drift` 是本镜允许的非 PASS 变量数（默认 0）。判定七值，非 PASS 一律计入阻塞：`PASS / FAIL / UNMEASURED（尺子自报备不出）/ TOOL_DRIFT（报告阈值 ≠ pinned）/ NO_EVIDENCE / UNBOUND（变量没绑尺）/ AMBIGUOUS_TAKE（多 take 未点名，不猜）`。没写 `budget:` 的镜记为 `NO_BUDGET` 并计入汇总——覆盖率本身要露出来，否则一份只写了 15/25 镜的台账会读成「全片已量具化」。尺子必须在 `--json` 根回声当时阈值（`h3_frame_match.py` 已加 `tolerances`），否则 `pinned` 无从证明。
+各闸只回答「有没有证据」，不回答「容差是多少、当时用没用这一版」——容差写在分镜表的自由文本 `acceptance:` 里，阈值写在尺子的 CLI 默认值里，中间没有件。`drift_budget.py` 只做绑定与结算，不新造尺：读每镜的 `budget:` 块 + 各闸已有 `--json` 报告，按镜对账。`budget:` 每变量写 `{ruler, tol, pinned, take}`，`max_drift` 是本镜允许的非 PASS 变量数（默认 0）。判定七值，非 PASS 一律计入阻塞：`PASS / FAIL / UNMEASURED（尺子自报备不出）/ TOOL_DRIFT（报告阈值 ≠ pinned）/ NO_EVIDENCE / UNBOUND（变量没绑尺）/ AMBIGUOUS_TAKE（多 take 未点名，不猜）`。没写 `budget:` 的镜记为 `NO_BUDGET` 并计入汇总——覆盖率本身要露出来，否则一份只写了 15/25 镜的台账会读成「全片已量具化」。尺子必须在 `--json` 根回声当时阈值（`h3_frame_match.py` 与 `h3_camera_lock.py` 已加 `tolerances`），否则 `pinned` 无从证明；报告行还必须带**数值探针** `probes`（F148）——只在给人看的字符串里带数，对账件读不到，整条变量面会被判成 `UNMEASURED`。
 
 ```bash
 <comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/drift_budget.py \

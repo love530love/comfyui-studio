@@ -45,6 +45,24 @@ class ParseTests(unittest.TestCase):
         for shape_word in ("zoom", "cut", "monotone", "erratic"):
             self.assertNotIn(shape_word, out)
 
+    def test_probes_carry_the_numbers_a_budget_can_bind(self):
+        """drift_budget reads `probes`; a report that keeps only the display string cannot be reconciled."""
+        rows = [(11, "scale=0.9998 dx=-0.09 dy=+0.22 rot=-0.01deg", 400),
+                (20, "insufficient_matches", 3),
+                (30, "scale=1.0445 dx=-22.82 dy=-17.98 rot=+0.03deg", 400)]
+        probes = lock.probes_of(rows)
+        self.assertEqual([p["frame"] for p in probes], [11, 30])
+        self.assertEqual((probes[0]["scale"], probes[0]["dx"], probes[0]["dy"], probes[0]["rot_deg"]),
+                         (0.9998, -0.09, 0.22, -0.01))
+        self.assertEqual(probes[1]["matches"], 400)
+
+    def test_anchor_route_is_a_probe_for_shift_only(self):
+        anchor = {"rows": [(11, "dx=+3 dy=-41 conf=0.912"), (20, "dx=-2 dy=+5 conf=0.884")]}
+        probes = lock.probes_of([], anchor)
+        self.assertEqual([p["frame"] for p in probes], [11, 20])
+        self.assertEqual((probes[0]["dx"], probes[0]["dy"]), (3.0, -41.0))
+        self.assertNotIn("scale", probes[0])
+
 
 @needs_cv
 class RoutingTests(unittest.TestCase):
