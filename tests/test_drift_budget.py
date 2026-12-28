@@ -10,7 +10,9 @@ had already passed.
 
 Every test below names the code change that would break it.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -165,6 +167,32 @@ class Ledger(unittest.TestCase):
         single = db.assess_shot("ep05_s007", {"framing": {"ruler": "h3_frame_match", "take": "take2"}},
                                {"framing": {"h3_frame_match": root}})
         self.assertEqual(single["framing"]["verdict"], "PASS")
+
+
+class Console(unittest.TestCase):
+    """F54 recurring inside this very tool: the ledger body is Chinese, and on a redirected Windows
+    stdout Python falls back to cp1252, so `print` raised UnicodeEncodeError on the line that names the
+    over-budget shot. Both windows CI legs caught it (ubuntu passed, so it is not a locale accident);
+    a local `-X utf8` run hides it. If `emit` were dropped, the first assertion dies in the tool that is
+    supposed to report the failure; if the fallback were unconditional, ASCII lines would leave the
+    console in a different encoding than the caller expects."""
+
+    def test_chinese_ledger_lines_survive_a_cp1252_stdout(self):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            db.emit("| ep05_s007 | OVER_BUDGET | framing | FAIL | 最坏偏离 0.646 出容差 |")
+        stream.flush()
+        self.assertIn("OVER_BUDGET", buf.getvalue().decode("utf-8"))
+
+    def test_ascii_lines_still_use_the_console_encoding(self):
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="cp1252", errors="strict")
+        with contextlib.redirect_stdout(stream):
+            db.emit("shots=1 over_budget=1 within_budget=0 no_budget=0")
+        stream.flush()
+        self.assertEqual(buf.getvalue().decode("cp1252").strip(),
+                         "shots=1 over_budget=1 within_budget=0 no_budget=0")
 
 
 if __name__ == "__main__":

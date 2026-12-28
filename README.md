@@ -29,13 +29,15 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 ## 容差和尺子之间第一次有了对账件（0.5.41）
 
 - 根因不是模型不行，是一个结构缺口：每镜的数值容差写在分镜表的自由文本 `acceptance:` 里（`order37/shotlist/SCHEMA.md:30` 的「横摇 ≤1.25x，不越轴」），阈值写在尺子的 CLI 默认值里，**中间没有任何东西把两者绑起来**——所以一次记录在案的 PASS 查不回当时用的是哪一版容差。ep05 s007 就是这个缺口的形状：`h3_frame_match.py` 量到 1.696x 取景漂移，而 cutdiff（窗口内 max 2.21）与 camera_lock（0.9995–1.0012）两把尺都放了行。
-- 做了什么：新增 `skills/short-drama-pipeline/scripts/drift_budget.py`（265 行 / 11,641 B）。它**不新造尺，只做绑定与结算**：读每镜 `budget:`（每变量 `{ruler, tol, pinned, take}` + 本镜 `max_drift`）和各闸已有的 `--json` 报告 → 逐变量判 `PASS / FAIL / UNMEASURED / TOOL_DRIFT / NO_EVIDENCE / UNBOUND / AMBIGUOUS_TAKE` → 每集台账。四种「看着像通过其实不是」——变量没绑尺、尺子自报备不出、报告里没这镜、实际阈值 ≠ 预算钉的阈值——一律计入阻塞。
+- 做了什么：新增 `skills/short-drama-pipeline/scripts/drift_budget.py`（终态 278 行 / 12,117 B）。它**不新造尺，只做绑定与结算**：读每镜 `budget:`（每变量 `{ruler, tol, pinned, take}` + 本镜 `max_drift`）和各闸已有的 `--json` 报告 → 逐变量判 `PASS / FAIL / UNMEASURED / TOOL_DRIFT / NO_EVIDENCE / UNBOUND / AMBIGUOUS_TAKE` → 每集台账。四种「看着像通过其实不是」——变量没绑尺、尺子自报备不出、报告里没这镜、实际阈值 ≠ 预算钉的阈值——一律计入阻塞。
 - 让 `pinned` 能证明的那半步在尺子侧：`h3_frame_match.py` 的 `--json` 现在在根上回声实际用的五个阈值（`tolerances: {max_scale_dev, max_rot_dev, min_inliers, min_kept, spread_tol}`，+9/−2）。没有这段回声，pinned 永远无从对账。
 - 不猜的三条：闸门报告按交付 take 建行（`ep05_s007_h3`）、预算按镜写，折叠只在唯一命中时成立，一份报告里两个 take 判 `AMBIGUOUS_TAKE` 并把候选列出来（重拍过的镜，猜哪个都可能把返工藏起来）；分镜表真实形状是 `scenes[].shots` 嵌套，按裸 list 读会得 `shots=0` 然后被读成「全片干净」。
 - 覆盖率本身要露出来：没写 `budget:` 的镜记 `NO_BUDGET` 并计入汇总（`--require-budget` 才升级为阻塞，ep01–ep04 历史件默认可过），否则一份只覆盖 15/25 镜的台账会读成「全片已量具化」。
-- 测试先行：`tests/test_drift_budget.py`（171 行 / 9,805 B，11 例）先 RED 再逐条转绿，每条例子都写明「改哪一处代码它就断」。首跑抓到两条**测试自己的**错——`assertIn(x, list_of_str)` 是成员判定不是子串匹配、`main()` 收的是位置参数——改的是测试，没动被判据保护的实现。全量 `Ran 356 tests … OK`（345 → 356，+11）。
+- 测试先行：`tests/test_drift_budget.py`（11 例）先 RED 再逐条转绿，每条例子都写明「改哪一处代码它就断」。首跑抓到两条**测试自己的**错——`assertIn(x, list_of_str)` 是成员判定不是子串匹配、`main()` 收的是位置参数——改的是测试，没动被判据保护的实现。追加的 2 例 cp1252 用例又暴露一条测试错：`TextIOWrapper` 有缓冲，`stream.flush()` 不写就读，中文那条只因走了解码失败的直写分支才碰巧绿（同 F54 的「断言本身要能被证伪」）。终态 13 例，全量 `Ran 358 tests … OK`（345 → 358，+13）。
 - 正对照与真件双向都跑过：合成用例里同一把账把 s007 的 1.696x 读成 `FAIL` 残差 0.646、把 1.0012 的干净镜读成 `PASS`（尺子看得见被测变化）；对真 ep05（一次性补 `budget:` 的分镜表，1,148 行 / 47,235 B，非仓库件）与真机检报告对账 → `shots=25 over_budget=5 within_budget=10 no_budget=10 blocked_vars={'FAIL': 1, 'NO_EVIDENCE': 1, 'UNMEASURED': 3}`，EXIT=1，台账 32 行 / 2,905 B。
+- 🔴 **F54 在新脚本身上复发，被 CI 抓到而本机全绿**：`drift_budget.py` 用裸 `print` 打中文台账，在报出超预算那一行 `UnicodeEncodeError` 死掉。本机 `Ran 356 tests … OK` 是因为带了 `-X utf8`——那是我的会话习惯，README 与 workflow 里都没有它，它正好把 cp1252 回退整条路径遮住。判据：GitHub Actions run 52305855631 的 `test (windows-latest, 3.11)` / `(windows-latest, 3.12)` 两条腿 `FAILED (errors=1)`，ubuntu 两条腿绿。修法与 F54 同源（`emit()` + 两条方向相反的断言，13 例），并把「凡输出编码相关判据至少补跑一次不带 `-X utf8` 的全量」写进 F54 的复发条目。
 - 文档侧：`SKILL.md` 新增「漂移预算对账（F147）」一节，写清 schema、七值判定、`NO_BUDGET` 口径、尺子必须回声阈值、以及用法命令。
+- 同号续发：修复以 **0.5.42** 单独发布——`v0.5.41` 的 tag 已经推出去了，本厂从不挪已推 tag（历史 8 个 tag 无一重打），宁可多一个补丁号，也不做 force-push。两号合用一节交付证据。
 - 号段：入册 **F147**，失败模式库 137 → **138 条**（末条 F147，`failure-modes.md:1283`）；`GAP` 仍 `{72} ∪ 136..142 ∪ {145}` 未动——147 是连续尾号，不需要动用预留台账。零新依赖、零装包、零付费调用、零模型下载、零服务启停。
 
 ## 对白撞限幅在混音当场点名（0.5.40）

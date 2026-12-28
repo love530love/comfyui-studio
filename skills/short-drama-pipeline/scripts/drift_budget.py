@@ -16,12 +16,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import yaml
 
 PASS_WORDS = {"kept", "locked", "anchor_locked", "ok", "pass", "within_budget"}
 UNMEASURED_WORDS = {"unmeasured", "unreadable", "unverified", "insufficient"}
+
+
+def emit(text: str) -> None:
+    """Print without dying on a cp1252 console (F54,复发在本脚本身上).
+
+    The ledger rows are Chinese, and a redirected Windows stdout falls back to cp1252, so the tool died on
+    the line naming the over-budget shot - the one moment it has to speak. Same fallback as h3_frame_match.
+    """
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        sys.stdout.buffer.write((text + "\n").encode("utf-8", "replace"))
 
 
 def shot_rows(root):
@@ -253,11 +266,11 @@ def main(argv=None) -> int:
     if args.out_md:
         Path(args.out_md).write_text(text, encoding="utf-8")
     s = ledger["summary"]
-    print(f"shots={s['shots']} over_budget={s['over_budget']} within_budget={s['within_budget']} "
-          f"no_budget={s['no_budget']} blocked_vars={s['blocked_vars']}")
+    emit(f"shots={s['shots']} over_budget={s['over_budget']} within_budget={s['within_budget']} "
+         f"no_budget={s['no_budget']} blocked_vars={s['blocked_vars']}")
     for line in text.splitlines():
         if line.startswith("|"):
-            print(line)
+            emit(line)
     return 1 if s["over_budget"] + (s["no_budget"] if args.require_budget else 0) else 0
 
 
