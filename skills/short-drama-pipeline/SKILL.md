@@ -123,6 +123,18 @@ G4 判读闸 `g4_verdict_gate.py` 只读，管「哪一镜可以进 G5」。视�
   --json <project_root>/09_logs/consistency_ledger.json
 ```
 
+## 漂移预算对账（F147）
+
+各闸只回答「有没有证据」，不回答「容差是多少、当时用没用这一版」——容差写在分镜表的自由文本 `acceptance:` 里，阈值写在尺子的 CLI 默认值里，中间没有件。`drift_budget.py` 只做绑定与结算，不新造尺：读每镜的 `budget:` 块 + 各闸已有 `--json` 报告，按镜对账。`budget:` 每变量写 `{ruler, tol, pinned, take}`，`max_drift` 是本镜允许的非 PASS 变量数（默认 0）。判定七值，非 PASS 一律计入阻塞：`PASS / FAIL / UNMEASURED（尺子自报备不出）/ TOOL_DRIFT（报告阈值 ≠ pinned）/ NO_EVIDENCE / UNBOUND（变量没绑尺）/ AMBIGUOUS_TAKE（多 take 未点名，不猜）`。没写 `budget:` 的镜记为 `NO_BUDGET` 并计入汇总——覆盖率本身要露出来，否则一份只写了 15/25 镜的台账会读成「全片已量具化」。尺子必须在 `--json` 根回声当时阈值（`h3_frame_match.py` 已加 `tolerances`），否则 `pinned` 无从证明。
+
+```bash
+<comfyui>/.venv/Scripts/python.exe <comfyui-studio>/skills/short-drama-pipeline/scripts/drift_budget.py \
+  <project_root>/shotlist/ep05.yaml \
+  --gates h3_frame_match=<project_root>/09_logs/frame_match_ep05_all.json \
+  --out-json <project_root>/09_logs/drift_budget_ep05.json \
+  --out-md <project_root>/09_logs/drift_budget_ep05.md
+```
+
 ## H3 六段式 prompt 编译器（ep03 起强制）
 
 手写 prompt 的单段散文会在镜与镜之间漂移锚点措辞，并把"三杯不动"这类保留约束稀释成形容词。`h3_prompt6.py` 从结构化 plan 编译六段式 prompt（subject_definitions / summary / retention_analysis / detailed_description / overall_soundscape / non_diegetic_music），身份措辞只写在系列 `anchors` 文件一处，编译时注入；同时跑随包 checklist（61 项，block 43 / warn 18）。block 失败退出码 1，不得提交生成；`REVIEW` 项是需要人工复核的项，不是通过。

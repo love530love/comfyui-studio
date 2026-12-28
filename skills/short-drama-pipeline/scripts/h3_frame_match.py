@@ -237,8 +237,13 @@ def main() -> int:
     emit(f"\nshots={len(reports)} kept={sum(1 for r in reports if r['verdict'] == 'kept')} "
           f"not_kept={blocked}")
     if args.json:
-        Path(args.json).write_text(json.dumps({"probe_frames": probes, "shots": reports},
-                                              ensure_ascii=False, indent=2), encoding="utf-8")
+        Path(args.json).write_text(json.dumps({"probe_frames": probes, "shots": reports,
+                                              "tolerances": {"max_scale_dev": args.max_scale_dev,
+                                                             "max_rot_dev": args.max_rot_dev,
+                                                             "min_inliers": args.min_inliers,
+                                                             "min_kept": args.min_kept,
+                                                             "spread_tol": args.spread_tol}},
+                                             ensure_ascii=False, indent=2), encoding="utf-8")
     return 1 if blocked else 0
 
 
