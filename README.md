@@ -26,6 +26,16 @@ ep05 take 2 为了清掉颊侧伤疤，在 s016/s018/s020 写了全 episode 最�
 - 测试先行：`tests/test_h3_prompt6.py` +120 行、`test_h3_camera_lock.py` +24、`test_h3_frame_match.py` +36，本机 `Ran 239 tests … OK`（0.5.22 是 222）。含 cp1252 stdout 两条方向相反的断言（中文建议仍能落地 / 纯 ASCII 仍走控制台原编码），证明 F54 是兜底而非改写控制台。
 - 未随本轮交付：s020 的「关键帧低频涂抹带 → 成片更硬明暗台阶」只在 take 3 观测到、修法（整颊重绘）尚未验证，暂不立 F 编号。
 
+## 尺子明明判过，台账只能记 UNMEASURED：数一直只在给人看的字符串里（0.5.43）
+
+- 承 0.5.41 的对账件第一次跑真 ep05 就露馅：`blocked_vars` 里 **10 条 UNMEASURED 有 8 条属 camera 面**，逐条 why 同一句「tol 要读 `['dx','dy','rot_deg','scale']`，但报告的 probes 里没有这些字段」，其中 **4 条 `raw: "locked"`**（s001/s004/s010/s018）——`h3_camera_lock.py` 当时已经判这镜机位锁定，可它的仿射量只拼在逐帧显示串 `orb[].row` 里，**不是没测，是测到的数绑不上**。对账件的绑定契约第一次把「数值必须以可寻址字段存在」变成硬要求，老量具当场现形。
+- 修法在量具侧，不在台账侧放宽：`h3_camera_lock.py`（终态 368 行 / 20,420 B，+27/−1）新增 `probes_of()`（`:116`）把 `scale` / `rot_deg` / `dx` / `dy` 从显示串摊成数字，报告行加 `"probes"`；`--json` 根加 `tolerances` 回声六个阈值（`:356-364`，与 CLI 默认值同出一个 `args`，回声本身不会漂移）。锚点位移路线只产 `dx`/`dy` 两个探针——那条路线本就不测 scale/rot，绑 tol 时只能写这两个键。
+- 测试先行两条：`test_probes_carry_the_numbers_a_budget_can_bind`、`test_anchor_route_is_a_probe_for_shift_only`（先 RED 后绿），文件终态 22 例。全量 `Ran 360 tests in 282.209s / OK`，**本轮特意不带 `-X utf8`**（358 → 360，+2）。
+- 🔴 **本条自己的账**：F148 正文里我先写了「全套 360 例绿」，而那一次跑的是**加 F148 之前**的套件——证据先于验证落盘。补完条目重跑，`test_plugin_layout.test_no_machine_paths_or_secrets` 直接把我在出处写的 `D:/ShortDramas/...` 判为 machine path（`test_plugin_layout.py:8` 的 `(?<![A-Za-z])[A-Za-z]:[\\/]`，只扫 `skills/**`，历轮 README 里的 `D:\tmp\dos` 留档是故意的、不在此列），改成工作区相对路径后才真绿。同一族第 N 次：**判据要能看见被测变化，先跑再写**。
+- 不回填的账：历史 `--json` 报告不会自动长出 `probes`，ep05 那批仍是旧件，必须重跑 `h3_camera_lock.py` 台账才转；否则台账照旧 UNMEASURED，很容易被读成「修法无效」。真件侧同步了两条口径（`order37/shotlist/SCHEMA.md` §4 约束 4：报告 mtime ≥ 交付件 mtime 才算数，顺带解决重拍件行键撞车）。
+- 文档侧：`SKILL.md` 的「漂移预算对账（F147）」一节把回声规则从单尺改成两尺并列，并加写「报告行还必须带数值探针」；`continuity-control.md` G2 行补「每镜 `budget:` 已绑尺」，工具列加 `drift_budget.py --require-budget`（该 flag 在 `:251`，只在显式要求时把 `no_budget` 升级为阻塞，ep01–ep04 历史件默认可过）。
+- 号段：入册 **F148**，失败模式库 139 条，末条在 `failure-modes.md:1292`（138 → 139）；`GAP` 仍 `{72} ∪ 136..142 ∪ {145}` 未动。零新依赖、零装包、零付费调用、零模型下载、零服务启停。
+
 ## 容差和尺子之间第一次有了对账件（0.5.41）
 
 - 根因不是模型不行，是一个结构缺口：每镜的数值容差写在分镜表的自由文本 `acceptance:` 里（`order37/shotlist/SCHEMA.md:30` 的「横摇 ≤1.25x，不越轴」），阈值写在尺子的 CLI 默认值里，**中间没有任何东西把两者绑起来**——所以一次记录在案的 PASS 查不回当时用的是哪一版容差。ep05 s007 就是这个缺口的形状：`h3_frame_match.py` 量到 1.696x 取景漂移，而 cutdiff（窗口内 max 2.21）与 camera_lock（0.9995–1.0012）两把尺都放了行。
