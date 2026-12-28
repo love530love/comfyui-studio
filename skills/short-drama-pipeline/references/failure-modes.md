@@ -1279,3 +1279,12 @@
 - 为什么一直没被拦住：交付闸只测整片真峰是有意的（防文件本身削波），但限幅之后整片必然合格——它对「总线被压平」这件事结构性瞎；当时那版混音用的是 episode-local 脚本，没有逐窗口普查；更早一版排查（v-7）把成因记为「manifest 逐行 `voice_peak` 全 None」，而实测 s009a −2.0、s019 −3.0，是复刻尺读硬编码 −5.0 造成的假象，八行里只有 6 行成立。
 - 推广：两条判据。① 一组本应有分布的读数如果全等于同一个"上限值"，先怀疑测量对象被封顶，而不是数据真的均匀——饱和指纹在任何封顶环节（限幅、量化、clamp、`default=` 聚合）都长一样；② 复刻被测代码的尺必须读同一份配置，读常量副本的尺会在被测代码改参数后静默失效。与 F143（空值默认把量具失效折成被测合格）、F144（计数是真话、画面是假话）同族，都是"尺子看不见被测变化"。
 - 出处：order37 变更台账 v2026.12.27-9（§二指纹扫描表与两个对照件、§三代价、§五量具账）；被测件 `order37/06_edit/ep03_audio/ep03_voice.wav`；回归 `tests/test_g5_assembly.py::VoiceHeadroomTests`；F145 由同一台账 v2026.12.24 段 §6 预留（GPU 看守三条合成件），刻意跳过不占。
+
+## F147 容差写在散文里、尺子在脚本里、中间没有对账件，于是「机检通过」查不回当时用的是哪一版
+
+- 现象：ep05 复盘第一次跑 `drift_budget.py` 对账真件（分镜 `shotlist/ep05.yaml` 25 镜、报告 `09_logs/_qc_ep05_g4b/frame_match_ep05_all.json` 14 行），结果是 **25 镜里 10 镜无预算、5 镜阻塞（FAIL 1 / UNMEASURED 3 / NO_EVIDENCE 1）**。而 G4 当时的账面是这 14 镜逐镜签过的。更刺的一处：s007 被判 `unmeasured`，同一份报告的 probes 里 scale 已越出 ±0.05 带 **0.6465**——数早就产出来了，只是没有任何件把它和"这一镜能不能进 G5"连起来。
+- 机制：三层各自成立、互不引用。① `shotlist/epNN.yaml` 的容差是自由文本 `acceptance: ["横摇 ≤1.25x，不越轴"]`（`shotlist/SCHEMA.md:30`），机检不解析；同一文件 `:16` 还允许 `render_scale: 待实测标定`，即规格里合法存在未标定的数。② 尺子把阈值做成 CLI 默认值（`h3_frame_match.py --max-scale-dev 0.05 --max-rot-dev 1.0 --min-inliers 100 --spread-tol 0.10`），换一次调用就换一版判据，且 `--json` 报告不回声这些阈值。③ `check_continuity.py --strict` 只校必填字段与连续性，`contracts.yaml`（11,477 B）整份是输入侧 anchor 短语，没有一个数值判据。于是"通过"既不能复算、也不能证伪—— loosen 一个 flag 就能把 FAIL 变成 PASS，而账面完全看不出来。
+- 修法：`drift_budget.py` 只做绑定与结算，不新造尺。分镜每镜增 `budget:` 块（`max_drift` + 逐变量 `{ruler, tol, pinned, take}`），脚本读各闸已有 `--json` 报告按镜对账，五值判定 `PASS / FAIL / UNMEASURED / TOOL_DRIFT / NO_EVIDENCE / UNBOUND / AMBIGUOUS_TAKE`，非 PASS 一律计入阻塞数。配套 `h3_frame_match.py` 在 `--json` 根加 `tolerances` 回声（5 个阈值同源），`pinned` 与报告不一致即 `TOOL_DRIFT`。三条本厂已有律在这里合成一个闸：**测不出 ≠ 通过**（F28）、**闸门参数只许动一个变量**（A/B 律）、**尺子必须能看见被测变化**（回归里 1.696x 与 1.0012 必须落在不同判定上）。
+- 为什么一直没被拦住：每个闸单独看都自洽——`g4_verdict_gate.py` 管"有没有像素证据"，`consistency_ledger.py` 管跨集事实，`check_continuity.py` 管字段完整。"容差是多少、当时用没用它"这件事不属于任何一闸，所以没有一闸负责；而人读 G4_QC.md 时读的是结论行，不会去追每次调用的 flag。同类盲区：报告按 take 命名（`ep05_s007_h3`）、预算按镜书写（`ep05_s007`），键不同名——不折叠就查不到证据，乱折叠则旧 take 能掩盖返工后的新 take，故多 take 且未点名 `take:` 一律 `AMBIGUOUS_TAKE`，不猜。
+- 推广：① 任何"数值容差 + 独立尺子"的组合，缺对账件时先补对账件再补新尺——加一把没人对账的尺只是把盲区搬个地方；② 量具报告必须自带当时阈值（`tolerances` 回声），否则"通过"是一次性读数、不可复核；③ 覆盖率本身要进汇总（`no_budget` 计数），不然一份只写了 15/25 镜预算的台账会读成"全片已量具化"。
+- 出处：2026-12-28 真实感人物演绎方案攻坚（主会话关键路径）；真数据台账（一次性落盘件，非仓库件：25 镜 / 32 行 / 2,905 B）；回归 `tests/test_drift_budget.py`（11 例，含 s007 正对照与两 take 不猜）。
